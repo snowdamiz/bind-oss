@@ -9,6 +9,22 @@ import {
 } from "../src/index.js";
 
 describe("record serialization and bounded queue", () => {
+  it("preserves ordinary JSON names in wire attrs and edge fields", () => {
+    const attrs = { "": "note", "order.id": "o-42", "display:label": "checkout" };
+    const edge = {
+      template: "order.paid",
+      parser_version: 3,
+      fields: { "item,qty": 2, "": false, "order.id": "o-42" },
+    };
+    const serialized = serializeRecordInput(
+      { severity: Severity.INFO, body: "order paid", attrs, edge },
+      () => 42n,
+    );
+    const parsed = JSON.parse(serialized.json) as WireRecord;
+    assert.deepEqual(parsed.attrs, attrs);
+    assert.deepEqual(parsed.edge, edge);
+  });
+
   it("serializes full wire record shape and isolates from caller mutation", () => {
     const bodyObj = { orderId: "ord-1", cents: 4200 };
     const attrs = { region: "us-east" };

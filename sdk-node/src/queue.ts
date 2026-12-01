@@ -143,7 +143,12 @@ function sanitizeAttrs(attrs: RecordAttrs): RecordAttrs {
     if (typeof v !== "string") {
       throw new TypeError(`Record attrs[${JSON.stringify(k)}] must be a string`);
     }
-    out[k] = v;
+    Object.defineProperty(out, k, {
+      value: v,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
   }
   return out;
 }
@@ -172,7 +177,12 @@ function sanitizeEdge(edge: EdgeParsed): EdgeParsed {
   const fields: Record<string, JsonValue> = {};
   for (const [k, v] of Object.entries(edge.fields)) {
     if (v !== undefined) {
-      fields[k] = v;
+      Object.defineProperty(fields, k, {
+        value: v,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
     }
   }
   return {
