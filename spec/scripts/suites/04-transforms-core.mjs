@@ -1579,6 +1579,89 @@ export function buildSuite04() {
     }
   }
 
+  // Hosted differential reproducer fuzz_000117_numeric_ieee_int64
+  // (also fuzz_000499_numeric_ieee_int64 and fuzz_000531_numeric_ieee_int64):
+  // bounds-check the int hole before binary64 conversion, but do not lose -0.
+  const zeroSpec = textSpec({
+    template: "tpl_04INTZERO",
+    event: "test.transform.int_zero",
+    segments: [{ lit: "i=" }, { hole: "n", class: "int" }],
+    fields: [
+      field({ id: "fld_04ZERO0001", name: "integer", from: { hole: "n" }, type: "int" }),
+      field({ id: "fld_04ZERO0002", name: "direct", from: { hole: "n" }, type: "float" }),
+      field({ id: "fld_04ZERO0003", name: "scaled", from: { hole: "n" }, type: "float", transforms: [{ op: "scale", div: 10 }] }),
+      field({ id: "fld_04ZERO0004", name: "negative_factor", from: { hole: "n" }, type: "float", transforms: [{ op: "scale", mul: -2 }] }),
+      field({ id: "fld_04ZERO0005", name: "unit_identity", from: { hole: "n" }, type: "float", transforms: [{ op: "unit", from: "ms", to: "ms" }] }),
+      field({ id: "fld_04ZERO0006", name: "unit_multiply", from: { hole: "n" }, type: "float", transforms: [{ op: "unit", from: "s", to: "ms" }] }),
+      field({ id: "fld_04ZERO0007", name: "unit_divide", from: { hole: "n" }, type: "float", transforms: [{ op: "unit", from: "ms", to: "s" }] }),
+      field({ id: "fld_04ZERO0008", name: "after_cast", from: { hole: "n" }, type: "float", transforms: [{ op: "cast", to: "int" }, { op: "cast", to: "float" }] }),
+      field({ id: "fld_04ZERO0009", name: "scale_after_cast", from: { hole: "n" }, type: "float", transforms: [{ op: "cast", to: "int" }, { op: "scale", div: 10 }] }),
+      field({ id: "fld_04ZERO0010", name: "unit_after_cast", from: { hole: "n" }, type: "float", transforms: [{ op: "cast", to: "int" }, { op: "unit", from: "s", to: "ms" }] }),
+    ],
+    sampleLine: "i=20",
+    sampleExpect: { integer: 20, direct: 20, scaled: 2, negative_factor: -40,
+      unit_identity: 20, unit_multiply: 20000, unit_divide: 0.02,
+      after_cast: 20, scale_after_cast: 2, unit_after_cast: 20000 },
+  });
+  for (const [label, lexeme, zero] of [
+    ["negative", "-0", -0],
+    ["negative_padded", "-00", -0],
+    ["positive", "+0", 0],
+    ["overflow", "9223372036854775808", null],
+  ]) {
+    const expected = zero === null
+      ? Object.fromEntries(zeroSpec.fields.map((f) => [f.name, parseErr("int_overflow")]))
+      : { integer: okInt(0), direct: okFloat(zero), scaled: okFloat(zero),
+          negative_factor: okFloat(-zero), unit_identity: okFloat(zero),
+          unit_multiply: okFloat(zero), unit_divide: okFloat(zero),
+          after_cast: okFloat(0), scale_after_cast: okFloat(0), unit_after_cast: okFloat(0) };
+    vectors.push(vec({
+      id: `vec_tr_int_hole_signed_zero_${label}`,
+      description: `Integer hole binary64 conversions preserve signed zero only before an explicit int cast: ${lexeme} (fuzz_000117_numeric_ieee_int64)`,
+      tags: ["hole:int", "type:int", "type:float", "transform:cast", "transform:scale",
+        "transform:unit", "ieee754", "boundary:signed_zero", ...(zero === null ? ["parse_error"] : [])],
+      spec: zeroSpec,
+      input: textInput(`i=${lexeme}`),
+      expected: match(expected),
+    }));
+  }
+
+  // The original fuzz_000400_transforms_and_redaction case (whose minimized
+  // receipt isolates the no-key hash failure) also maps an int hole as an enum.
+  // Distinguish raw spellings instead of normalizing all three keys to 42.
+  const rawEnumMap = { "42": "FORTY_TWO", "+42": "SIGNED", "042": "PADDED" };
+  const intEnumSpec = textSpec({
+    template: "tpl_04INTENUM",
+    event: "test.transform.int_enum",
+    segments: [{ lit: "raw=" }, { hole: "v", class: "int" }],
+    fields: [
+      field({ id: "fld_04ENUMINT1", name: "strict", from: { hole: "v" }, type: "enum", transforms: [{ op: "enum_map", map: rawEnumMap }] }),
+      field({ id: "fld_04ENUMINT2", name: "fallback", from: { hole: "v" }, type: "enum", transforms: [{ op: "enum_map", map: { ok: "OK", err: "ERROR", café: "CAFE" }, default: "OTHER" }] }),
+    ],
+    sampleLine: "raw=42",
+    sampleExpect: { strict: "FORTY_TWO", fallback: "OTHER" },
+  });
+  for (const [label, lexeme, mapped] of [
+    ["plain", "42", "FORTY_TWO"],
+    ["signed", "+42", "SIGNED"],
+    ["padded", "042", "PADDED"],
+    ["unmapped", "43", null],
+    ["overflow", "9223372036854775808", null],
+  ]) {
+    const overflow = label === "overflow";
+    vectors.push(vec({
+      id: `vec_tr_enum_map_int_hole_${label}`,
+      description: `Leading enum_map consults the exact integer-hole spelling after Int64 bounds: ${lexeme} (source fuzz_000400_transforms_and_redaction)`,
+      tags: ["hole:int", "type:enum", "transform:enum_map", ...(mapped === null ? ["parse_error"] : [])],
+      spec: intEnumSpec,
+      input: textInput(`raw=${lexeme}`),
+      expected: match({
+        strict: overflow ? parseErr("int_overflow") : mapped === null ? parseErr("unmapped_enum") : okEnum(mapped),
+        fallback: overflow ? parseErr("int_overflow") : okEnum("OTHER"),
+      }),
+    }));
+  }
+
   return {
     suite: "04-transforms-core",
     description: "Golden conformance vectors covering cast, scale (IEEE-754 single-op bit patterns), unit (all time and byte units), parse_time (all 10 formats including exact decimal unix_s), lower (locale-independent UTF-8), and enum_map transforms.",

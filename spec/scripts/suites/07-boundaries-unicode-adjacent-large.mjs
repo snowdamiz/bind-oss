@@ -1121,6 +1121,51 @@ export function buildSuite07() {
     }));
   }
 
+  // Hosted differential reproducer fuzz_000240_scalar_boundaries:
+  // do not split an invalid maximal IPv6 candidate at an adjacent hex hole.
+  const adjacentIpHexSpec = textSpec({
+    template: "tpl_07ADJIPHEX",
+    event: "test.adjacent",
+    segments: [{ hole: "ip", class: "ip" }, { hole: "hex", class: "hex" }],
+    fields: [
+      field({ id: "fld_07ADJIP01", name: "ip", from: { hole: "ip" }, type: "string" }),
+      field({ id: "fld_07ADJIP02", name: "hex", from: { hole: "hex" }, type: "string" }),
+    ],
+    sampleLine: "192.0.2.1ff",
+    sampleExpect: { ip: "192.0.2.1", hex: "ff" },
+  });
+  for (const [label, line, expected] of [
+    ["invalid_v6", "2001:db8::100ff", noMatch()],
+    ["embedded_v4_trailing_hex", "::ffff:192.0.2.1abc", noMatch()],
+    ["valid_v4", "192.0.2.1ff", match({ ip: okStr("192.0.2.1"), hex: okStr("ff") })],
+    ["valid_v6_no_hex_left", "2001:db8::100f", noMatch()],
+  ]) {
+    vectors.push(vec({
+      id: `vec_adj_ip_hex_${label}`,
+      description: `Adjacent ip and hex holes respect maximal IPv6 and dotted-quad IPv4 boundaries: ${line} (fuzz_000240_scalar_boundaries)`,
+      tags: ["adjacent_holes", "hole:ip", "hole:hex", "ambiguity:scanner_hole_boundary",
+        ...(expected.matched ? [] : ["no_match"])],
+      spec: adjacentIpHexSpec,
+      input: textInput(line),
+      expected,
+    }));
+  }
+  vectors.push(vec({
+    id: "vec_ip_v6_before_hex_literal",
+    description: "A following literal bounds the IPv6 candidate before hex characters; unlike adjacent holes, this explicit split is valid",
+    tags: ["hole:ip", "ip:v6", "boundary:following_literal", "ambiguity:scanner_hole_boundary"],
+    spec: textSpec({
+      template: "tpl_07IPHEXLIT",
+      event: "test.adjacent",
+      segments: [{ hole: "ip", class: "ip" }, { lit: "00ff" }],
+      fields: [field({ id: "fld_07ADJIP03", name: "ip", from: { hole: "ip" }, type: "string" })],
+      sampleLine: "2001:db8::100ff",
+      sampleExpect: { ip: "2001:db8::1" },
+    }),
+    input: textInput("2001:db8::100ff"),
+    expected: match({ ip: okStr("2001:db8::1") }),
+  }));
+
   return {
     suite: "07-boundaries-unicode-adjacent-large",
     description: "Golden conformance vectors covering canonical order.paid example, adjacent holes, UTF-8 non-ASCII cases (U+00A0, U+3000, combining marks, emoji), 64 KiB boundary records, and multi-field isolation.",

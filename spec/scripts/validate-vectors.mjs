@@ -1130,8 +1130,16 @@ function evaluateField(field, extracted, context) {
   if (extracted.holeClass === "int" && field.type !== "string" && firstOp?.op !== "cast") {
     const parsed = parseInt64String(cur);
     if (!parsed.ok) return { status: "parse_error", code: parsed.code };
-    cur = parsed.value;
-    curKind = "int";
+    // Bounds still apply, but an enum lookup uses the original spelling,
+    // and direct binary64 conversion must see the sign of an integer zero.
+    const preserveLexeme = firstOp?.op === "enum_map" ||
+      (parsed.value === 0n && cur.startsWith("-") &&
+        ((firstOp === undefined && field.type === "float") ||
+          firstOp?.op === "scale" || firstOp?.op === "unit"));
+    if (!preserveLexeme) {
+      cur = parsed.value;
+      curKind = "int";
+    }
   } else if (
     extracted.holeClass === "float" &&
     field.type !== "string" &&
@@ -1204,8 +1212,12 @@ function evaluateField(field, extracted, context) {
         if (containsInnerEdgeToken(cur)) {
           return { status: "redacted", token: "<redacted>" };
         }
+        const keys = context?.hmac_keys;
+        if (typeof keys?.edge !== "string" || typeof keys?.server !== "string") {
+          return { status: "parse_error", code: "type_mismatch" };
+        }
         const tagKind = tr.kind ?? (field.pii && field.pii !== "none" ? field.pii : "hash");
-        const tag = computeHmacTag(cur, context.hmac_keys);
+        const tag = computeHmacTag(cur, keys);
         cur = `<${tagKind}:${tag}>`;
         curKind = "string";
         generatedTag = cur;
