@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { buildAllArtifacts, VECTORS_DIR } from "../scripts/build-vectors.mjs";
+import {
+  isJsonNumberToken,
+  exactJsonInt64,
+  numberSource,
+  parseJsonWithNumberSources,
+} from "../scripts/lib/json-number-source.mjs";
+import {
+  objectMembers,
+  rawNumber,
+  stringifyVectorDocument,
+} from "../scripts/lib/vector-builders.mjs";
+import {
+  createVectorValidator,
+  evaluateVector,
+  validateVectorSuiteDocument,
+} from "../scripts/validate-vectors.mjs";
+
+const suiteFile = path.join(VECTORS_DIR, "suites/08-structured-int64.json");
+const suiteRaw = fs.readFileSync(suiteFile, "utf8");
+const suite = parseJsonWithNumberSources(suiteRaw);
+const validator = createVectorValidator();
+
+describe("Structured Int64 source tokens", () => {
+  it("emits only valid JSON numeric tokens, with no rounding, quoting or placeholder substitution", () => {
+    for (const token of ["9007199254740993", "9223372036854775807.00", "-1e-400", "1e309", "-0e+02"]) {
+      assert.equal(isJsonNumberToken(token), true, token);
+      assert.equal(stringifyVectorDocument({ x: rawNumber(token) }), `{\n  "x": ${token}\n}`);
+    }
+    for (const token of ["", "01", "+1", ".5", "1.", "1e+", "NaN", "Infinity", " 1", "1\n", "1 2", "1, \"x\": 2", "\"3\"", 1]) {
+      assert.equal(isJsonNumberToken(token), false, String(token));
+      assert.throws(() => rawNumber(token), /Invalid raw JSON number token/);
+    }
+    const doc = {
+      x: objectMembers([["v", rawNumber("9007199254740992")], ["v", rawNumber("9007199254740993")]]),
+      literal: "9007199254740993",
+      arbitrary: { token: "9007199254740993" },
+    };
+    const decoded = parseJsonWithNumberSources(stringifyVectorDocument(doc));
+    assert.equal(numberSource(decoded.x, "v"), "9007199254740993");
+    assert.equal(decoded.literal, "9007199254740993");
+    assert.equal(decoded.arbitrary.token, "9007199254740993");
+  });
+
+  it("keeps metadata on the owning container, including escaped and overwritten member names", () => {
+    const raw = String.raw`{"a":{"v":7},"\u0061":{"v":9007199254740992,"\u0076":9007199254740993,"x":1,"x":false},"b":[9007199254740992,9007199254740993,-0e2,1e309],"__proto__":{"n":1e-400},"q":3,"q":{"n":9},"r":{"stale":5},"r":0}`;
+    const decoded = parseJsonWithNumberSources(raw);
+    assert.deepEqual(decoded, JSON.parse(raw));
+    assert.equal(numberSource(decoded.a, "v"), "9007199254740993");
+    assert.equal(numberSource(decoded.a, "x"), undefined);
+    assert.equal(numberSource(decoded.b, 0), "9007199254740992");
+    assert.equal(numberSource(decoded.b, 1), "9007199254740993");
+    assert.equal(numberSource(decoded.b, 2), "-0e2");
+    assert.equal(numberSource(decoded.b, 3), "1e309");
+    assert.equal(numberSource(decoded["__proto__"], "n"), "1e-400");
+    assert.equal(numberSource(decoded, "q"), undefined);
+    assert.equal(numberSource(decoded.q, "n"), "9");
+    assert.equal(numberSource(decoded, "r"), "0");
+    assert.equal(numberSource(structuredClone(decoded.a), "v"), undefined);
+    decoded.a.v = 42;
+    assert.equal(numberSource(decoded.a, "v"), undefined);
+    assert.throws(() => parseJsonWithNumberSources('{"x":01}'), SyntaxError);
+  });
+
+  it("indexes deeply nested fixtures iteratively without recursive JSON revivers", () => {
+    const depth = 20000;
+    let decoded = parseJsonWithNumberSources("[".repeat(depth) + "9007199254740993" + "]".repeat(depth));
+    for (let i = 1; i < depth; i++) decoded = decoded[0];
+    assert.equal(numberSource(decoded, 0), "9007199254740993");
+    assert.equal(decoded[0], 9007199254740992);
+  });
+
+  it("checks integrality before range and bounds work even with huge exponents and long mantissas", () => {
+    const zeros = "0".repeat(2000);
+    for (const [token, expected] of [
+      ["9223372036854775807" + zeros + "e-2000", { kind: "int", value: 9223372036854775807n }],
+      ["-0.00e+" + "9".repeat(2000), { kind: "int", value: 0n }],
+      ["1e+" + zeros + "1", { kind: "int", value: 10n }],
+      ["92233720368547758080.1", { kind: "fractional" }],
+      ["-" + "9".repeat(2000), { kind: "overflow" }],
+      ["0." + zeros + "1", { kind: "fractional" }],
+      ["1e-" + "9".repeat(2000), { kind: "fractional" }],
+      ["1e+" + "9".repeat(2000), { kind: "overflow" }],
+    ]) {
+      assert.deepEqual(exactJsonInt64(token), expected);
+    }
+  });
+
+  it("validates the new shared suite (schemas, reference outputs and all embedded tests) deterministically", () => {
+    const rebuilt = buildAllArtifacts().suiteFiles.find((f) => f.relFile === "suites/08-structured-int64.json");
+    assert.equal(rebuilt.jsonText, suiteRaw);
+    assert.equal(suite.vectors.length, 74);
+    assert.deepEqual(validateVectorSuiteDocument(suite, validator), []);
+  });
+
+  it("does not change direct JS-number semantics or use exact metadata in a later cast", () => {
+    const v = suite.vectors.find((v) => v.id === "vec_structured_int64_object_mixed_above_safe");
+    const decoded = v.input.object.payload.v;
+    assert.equal(decoded, 9007199254740992);
+    const raw = evaluateVector(v.spec, v.input, suite.context);
+    assert.deepEqual(raw, v.expected);
+    const programmatic = evaluateVector(v.spec, { kind: "object", object: { payload: { v: decoded } } }, suite.context);
+    assert.equal(programmatic.fields.implicit.value, "9007199254740992");
+    assert.equal(programmatic.fields.explicit.value, "9007199254740992");
+    assert.equal(raw.fields.implicit.value, "9007199254740993");
+    assert.equal(raw.fields.explicit.value, "9007199254740993");
+    for (const name of ["via_float", "via_scale", "int_then_float", "int_then_scale"]) {
+      assert.equal(raw.fields[name].value, "9007199254740992", name);
+    }
+    assert.equal(raw.fields.float.value, programmatic.fields.float.value);
+    assert.equal(raw.fields.cast_float.value, programmatic.fields.cast_float.value);
+  });
+
+  it("does not apply typed integer source conversion inside JSON values", () => {
+    const v = suite.vectors.find((v) => v.id === "vec_structured_int64_object_above_safe");
+    const spec = {
+      ...v.spec,
+      fields: [
+        { ...v.spec.fields[0], transforms: [] },
+        { id: "fld_08json", name: "json", type: "json", semantic: "unknown", from: { path: "payload" } },
+      ],
+    };
+    const withSources = evaluateVector(spec, v.input, suite.context);
+    const decodedOnly = evaluateVector(spec, structuredClone(v.input), suite.context);
+    assert.equal(withSources.fields.implicit.value, "9007199254740993");
+    // This isolates the scope of the reference change, without making the
+    // JS representation of ordinary JSON a cross-runtime conformance rule.
+    assert.deepEqual(withSources.fields.json, decodedOnly.fields.json);
+  });
+
+  it("checks embedded object/args int expectations using their exact numeric source, not their rounded doubles", () => {
+    for (const kind of ["object", "args"]) {
+      const v = suite.vectors.find((v) => v.id === `vec_structured_int64_${kind}_exact_expectation`);
+      const input = kind === "object"
+        ? { object: { payload: { v: rawNumber("9007199254740993") } } }
+        : { args: ["label", rawNumber("9007199254740993")] };
+
+      // Encode the programmatically selected vector's input explicitly
+      // because its in-memory JS number has already rounded.
+      const check = (source, expected) => {
+        const sample = kind === "object"
+          ? { object: { payload: { v: rawNumber(source) } } }
+          : { args: ["label", rawNumber(source)] };
+        const spec = { ...v.spec, tests: [{ ...sample, expect: { explicit: rawNumber(expected) } }] };
+        const testSuite = parseJsonWithNumberSources(stringifyVectorDocument({
+          ...suite,
+          vectors: [{ ...v, spec, input: { ...v.input, ...input } }],
+        }));
+        return validateVectorSuiteDocument(testSuite, validator);
+      };
+      for (const expected of ["9007199254740993", "90071992547409930e-1", "9.007199254740993e15"]) {
+        assert.deepEqual(check("9007199254740993", expected), [], kind + " " + expected);
+      }
+      for (const expected of ["9007199254740992", "9007199254740993.1", "9007199254740992.5"]) {
+        assert.ok(check("9007199254740993", expected).some((e) => e.includes("spec.tests[0] expectation mismatch")),
+          kind + " " + expected);
+      }
+      assert.ok(check("0", "1e-400").some((e) => e.includes("spec.tests[0] expectation mismatch")));
+      assert.ok(check("0", "9223372036854775808").some((e) => e.includes("spec.tests[0] expectation mismatch")));
+    }
+  });
+});

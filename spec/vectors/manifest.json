@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "description": "Deterministic golden conformance vector manifest for Bind ParserSpec runtimes (Mesh, TypeScript, ClickHouse SQL, Swift).",
+  "default_context": {
+    "hmac_keys": {
+      "edge": "bind-conformance-edge-key-v1",
+      "server": "bind-conformance-server-key-v1"
+    },
+    "reference_ts_ms": 1795701600000
+  },
+  "total_vectors": 761,
+  "sql_supported_count": 733,
+  "sql_refused_count": 28,
+  "suites": [
+    {
+      "suite": "01-holes-word-int-float",
+      "file": "suites/01-holes-word-int-float.json",
+      "description": "Golden conformance vectors covering word (including default class), int, and float hole classes with boundary values, overlapping literals, and overflow semantics.",
+      "count": 84,
+      "sql_supported_count": 84,
+      "sql_refused_count": 0,
+      "sha256": "a08a87bca31787c63f9db88f011a8174cecafb1c81aee10a1114de4aeb528f20"
+    },
+    {
+      "suite": "02-holes-uuid-hex-ip-time",
+      "file": "suites/02-holes-uuid-hex-ip-time.json",
+      "description": "Golden conformance vectors covering uuid, hex, ip (IPv4 and IPv6), and time (ISO 8601, Apache, syslog) hole classes including overlapping-literal boundaries.",
+      "count": 73,
+      "sql_supported_count": 73,
+      "sql_refused_count": 0,
+      "sha256": "d5d7f8b58485be9e378fc1f81db4fd6a090baf3c769cb8dcebe7a3655a75ae26"
+    },
+    {
+      "suite": "03-holes-quoted-json-until-rest",
+      "file": "suites/03-holes-quoted-json-until-rest.json",
+      "description": "Golden conformance vectors covering quoted, json (with SQL refusal tags), until (before all literal kinds), and rest hole classes.",
+      "count": 102,
+      "sql_supported_count": 82,
+      "sql_refused_count": 20,
+      "sha256": "23fa7c16cac59524568f36150ca50358a7e846ea36dd8322f9d5b0b179bed920"
+    },
+    {
+      "suite": "04-transforms-core",
+      "file": "suites/04-transforms-core.json",
+      "description": "Golden conformance vectors covering cast, scale (IEEE-754 single-op bit patterns), unit (all time and byte units), parse_time (all 10 formats including exact decimal unix_s), lower (locale-independent UTF-8), and enum_map transforms.",
+      "count": 201,
+      "sql_supported_count": 201,
+      "sql_refused_count": 0,
+      "sha256": "7807213b5bda90d8ed1f9d4ffc84345f1b8505df8d1dab96a1651786bf9b6aa2"
+    },
+    {
+      "suite": "05-transforms-privacy-and-redaction",
+      "file": "suites/05-transforms-privacy-and-redaction.json",
+      "description": "Golden conformance vectors covering hash, mask (token and ip_prefix), drop, known redaction tokens across all 11 hole classes and field types, neutral unknown angle-bracket strings, and explicit PII transform placement.",
+      "count": 102,
+      "sql_supported_count": 99,
+      "sql_refused_count": 3,
+      "sha256": "4d7ad7830e09eb18ac6494a71ee470c5ccadcd48f45c30e94b6030024746da92"
+    },
+    {
+      "suite": "06-matchers-object-and-args",
+      "file": "suites/06-matchers-object-and-args.json",
+      "description": "Golden conformance vectors covering object (pure, nested, optional paths, message sub-patterns, SQL-refused message json holes) and args matchers.",
+      "count": 63,
+      "sql_supported_count": 61,
+      "sql_refused_count": 2,
+      "sha256": "3fb661c467c9e25e1f8de78534a864222f6a624092672cfd974b802ebcb89e05"
+    },
+    {
+      "suite": "07-boundaries-unicode-adjacent-large",
+      "file": "suites/07-boundaries-unicode-adjacent-large.json",
+      "description": "Golden conformance vectors covering canonical order.paid example, adjacent holes, UTF-8 non-ASCII cases (U+00A0, U+3000, combining marks, emoji), 64 KiB boundary records, and multi-field isolation.",
+      "count": 62,
+      "sql_supported_count": 59,
+      "sql_refused_count": 3,
+      "sha256": "a8446bfe090f51549fc15bd5217215134ad19351ce052e4caaedc897c54a71fa"
+    },
+    {
+      "suite": "08-structured-int64",
+      "file": "suites/08-structured-int64.json",
+      "description": "Exact typed structured Int64 inputs and expectations; explicit binary64 conversion boundaries",
+      "count": 74,
+      "sql_supported_count": 74,
+      "sql_refused_count": 0,
+      "sha256": "f308506ff00d328ed4755a68647f06ed1b42c7cbd4c7c9d6afe4b2d6eedce65f"
+    }
+  ]
+}
