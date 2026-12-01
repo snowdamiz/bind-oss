@@ -4983,6 +4983,2426 @@
       "expected": {
         "matched": false
       }
+    },
+    {
+      "id": "vec_hole_quoted_double_escaped_apos",
+      "description": "double-quoted hole accepts an escaped apostrophe as well as a literal apostrophe",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "ambiguity:quoted_unquote",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"it\\'s fine\""
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "msg": {
+            "status": "ok",
+            "type": "string",
+            "value": "it's fine"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_hole_quoted_valid_json_escapes",
+      "description": "quoted hole preserves valid slash, backspace, form feed, and four-digit Unicode escapes",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "ambiguity:quoted_unquote",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"\\/\\b\\f\\u00e9\\u4E2D\""
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "msg": {
+            "status": "ok",
+            "type": "string",
+            "value": "/\b\fé中"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_valid_mixed_escapes",
+      "description": "single-quoted hole accepts escaped double quote, apostrophe, and Unicode together",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "ambiguity:quoted_unquote",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='\\\"it\\'s\\u0021\\\"'"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "msg": {
+            "status": "ok",
+            "type": "string",
+            "value": "\"it's!\""
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_hole_quoted_double_reject_unknown_escape",
+      "description": "balanced double-quoted hole rejects an unknown backslash escape",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"bad\\q\""
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_reject_unknown_escape",
+      "description": "balanced single-quoted hole rejects an unknown backslash escape",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='bad\\q'"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_double_reject_nonhex_unicode",
+      "description": "quoted hole rejects a Unicode escape containing a nonhex character",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"bad\\u12G4\""
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_reject_short_unicode",
+      "description": "quoted hole rejects a Unicode escape with fewer than four hex digits",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='bad\\u123'"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_reject_unknown_escape_before_literal",
+      "description": "invalid quoted escape prevents matching even with a valid following literal and int hole",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT2",
+        "event": "test.hole.quoted_next_lit",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            },
+            {
+              "lit": " paid "
+            },
+            {
+              "hole": "amt",
+              "class": "int"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0002",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          },
+          {
+            "id": "fld_01QUOT0003",
+            "name": "amt",
+            "from": {
+              "hole": "amt"
+            },
+            "type": "int",
+            "semantic": "count"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"ok\" paid 10",
+            "expect": {
+              "msg": "ok",
+              "amt": 10
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"bad\\q\" paid 42"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_double_unicode_valid_pairs",
+      "description": "double-quoted hole: valid pairs",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "ambiguity:quoted_unquote",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"\\uD83d\\uDE00\\uD800\\udc00\\uDBFF\\uDFFF\""
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "msg": {
+            "status": "ok",
+            "type": "string",
+            "value": "😀𐀀􏿿"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_hole_quoted_double_unicode_escaped_controls_and_apos",
+      "description": "double-quoted hole: escaped controls and apos",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "ambiguity:quoted_unquote",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"\\u0000\\n\\r\\t\\b\\f\\u001f\\'\""
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "msg": {
+            "status": "ok",
+            "type": "string",
+            "value": "\u0000\n\r\t\b\f\u001f'"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_hole_quoted_double_unicode_raw_unicode",
+      "description": "double-quoted hole: raw unicode",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "ambiguity:quoted_unquote",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"😀é\""
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "msg": {
+            "status": "ok",
+            "type": "string",
+            "value": "😀é"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_hole_quoted_double_unicode_lone_high",
+      "description": "double-quoted hole: lone high",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"\\uD800\""
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_double_unicode_lone_low",
+      "description": "double-quoted hole: lone low",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"\\uDFFF\""
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_double_unicode_reversed_pair",
+      "description": "double-quoted hole: reversed pair",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"\\uDC00\\uD800\""
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_double_unicode_high_then_high",
+      "description": "double-quoted hole: high then high",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"\\uD800\\uDBFF\""
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_double_unicode_high_then_bmp",
+      "description": "double-quoted hole: high then bmp",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"\\uD800\\u0041\""
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_double_unicode_separated_pair",
+      "description": "double-quoted hole: separated pair",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"\\uD800x\\uDC00\""
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_double_unicode_malformed_low",
+      "description": "double-quoted hole: malformed low",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"\\uD800\\uDC0G\""
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_double_unicode_raw_lf",
+      "description": "double-quoted hole: raw lf",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"a\nb\""
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_double_unicode_raw_tab",
+      "description": "double-quoted hole: raw tab",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"a\tb\""
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_double_unicode_raw_nul",
+      "description": "double-quoted hole: raw nul",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"a\u0000b\""
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_double_unicode_raw_other_control",
+      "description": "double-quoted hole: raw other control",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"a\u001fb\""
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_unicode_valid_pairs",
+      "description": "single-quoted hole: valid pairs",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "ambiguity:quoted_unquote",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='\\uD83d\\uDE00\\uD800\\udc00\\uDBFF\\uDFFF'"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "msg": {
+            "status": "ok",
+            "type": "string",
+            "value": "😀𐀀􏿿"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_unicode_escaped_controls_and_apos",
+      "description": "single-quoted hole: escaped controls and apos",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "ambiguity:quoted_unquote",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='\\u0000\\n\\r\\t\\b\\f\\u001f\\''"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "msg": {
+            "status": "ok",
+            "type": "string",
+            "value": "\u0000\n\r\t\b\f\u001f'"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_unicode_raw_unicode",
+      "description": "single-quoted hole: raw unicode",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "ambiguity:quoted_unquote",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='😀é'"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "msg": {
+            "status": "ok",
+            "type": "string",
+            "value": "😀é"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_unicode_lone_high",
+      "description": "single-quoted hole: lone high",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='\\uD800'"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_unicode_lone_low",
+      "description": "single-quoted hole: lone low",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='\\uDFFF'"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_unicode_reversed_pair",
+      "description": "single-quoted hole: reversed pair",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='\\uDC00\\uD800'"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_unicode_high_then_high",
+      "description": "single-quoted hole: high then high",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='\\uD800\\uDBFF'"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_unicode_high_then_bmp",
+      "description": "single-quoted hole: high then bmp",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='\\uD800\\u0041'"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_unicode_separated_pair",
+      "description": "single-quoted hole: separated pair",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='\\uD800x\\uDC00'"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_unicode_malformed_low",
+      "description": "single-quoted hole: malformed low",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='\\uD800\\uDC0G'"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_unicode_raw_lf",
+      "description": "single-quoted hole: raw lf",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='a\nb'"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_unicode_raw_tab",
+      "description": "single-quoted hole: raw tab",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='a\tb'"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_unicode_raw_nul",
+      "description": "single-quoted hole: raw nul",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='a\u0000b'"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_single_unicode_raw_other_control",
+      "description": "single-quoted hole: raw other control",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT1",
+        "event": "test.hole.quoted",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0001",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"hello world\"",
+            "expect": {
+              "msg": "hello world"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg='a\u001fb'"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_quoted_reject_lone_high_before_literal",
+      "description": "unpaired escaped high surrogate prevents matching before a valid literal and int hole",
+      "tags": [
+        "hole:quoted",
+        "boundary:strict_quoted_escape",
+        "boundary:quoted_unicode",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEQUOT2",
+        "event": "test.hole.quoted_next_lit",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "msg="
+            },
+            {
+              "hole": "msg",
+              "class": "quoted"
+            },
+            {
+              "lit": " paid "
+            },
+            {
+              "hole": "amt",
+              "class": "int"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01QUOT0002",
+            "name": "msg",
+            "from": {
+              "hole": "msg"
+            },
+            "type": "string",
+            "semantic": "text"
+          },
+          {
+            "id": "fld_01QUOT0003",
+            "name": "amt",
+            "from": {
+              "hole": "amt"
+            },
+            "type": "int",
+            "semantic": "count"
+          }
+        ],
+        "tests": [
+          {
+            "line": "msg=\"ok\" paid 10",
+            "expect": {
+              "msg": "ok",
+              "amt": 10
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "msg=\"\\uD800\" paid 42"
+      },
+      "expected": {
+        "matched": false
+      }
     }
   ]
 }

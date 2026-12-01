@@ -38,7 +38,8 @@ import {
 } from "./redaction.js";
 import { resolveReferenceYear } from "./time.js";
 import { evaluateFieldValue, type TransformOutcome } from "./transforms.js";
-import { encodeUtf8, hasOwn } from "./utf8.js";
+import { encodeUtf8, hasOwn, INT64_MAX, INT64_MIN } from "./utf8.js";
+import { parseExactJsonInteger } from "./json-integer.js";
 
 interface CompiledField {
   readonly spec: ParserField;
@@ -49,6 +50,54 @@ export interface CompiledParser {
   readonly spec: ParserSpec;
   /** Object inputs are actual records; decode fixture envelopes at the runner boundary. */
   parse(input: RecordInput, options?: RuntimeOptions): ParseResult;
+}
+
+/** Internal fixture-runner hook; the public parse API has no lexeme parameter. */
+export type FixtureNumberLexeme = (
+  record: Readonly<Record<string, unknown>> | readonly unknown[],
+  path: readonly string[] | number,
+  value: number,
+) => string | undefined;
+
+export interface FixtureParser extends CompiledParser {
+  parse(input: RecordInput, options?: RuntimeOptions, numberLexeme?: FixtureNumberLexeme): ParseResult;
+}
+
+export function needsExactFixtureInt(field: ParserField): boolean {
+  const first = field.transforms?.[0];
+  return first === undefined
+    ? field.type === "int"
+    : first.op === "cast" && first.to === "int";
+}
+
+function evaluateBoundFieldValue(
+  value: unknown,
+  field: ParserField,
+  options: RuntimeOptions,
+  record: Readonly<Record<string, unknown>> | readonly unknown[],
+  path: readonly string[] | number,
+  numberLexeme?: FixtureNumberLexeme,
+): TransformOutcome {
+  if (numberLexeme !== undefined && typeof value === "number" && needsExactFixtureInt(field)) {
+    const lexeme = numberLexeme(record, path, value);
+    if (lexeme !== undefined) {
+      const exact = parseExactJsonInteger(lexeme, 19);
+      if (exact.kind === "fractional") {
+        return {
+          status: "error",
+          code: field.transforms?.[0] === undefined ? "TYPE_MISMATCH_INT" : "CAST_FAILED",
+          message: "JSON number is not an exact integer",
+        };
+      }
+      if (exact.kind === "huge_int" || exact.value < INT64_MIN || exact.value > INT64_MAX) {
+        return { status: "error", code: "INT64_OVERFLOW", message: "JSON number overflows Int64" };
+      }
+      // Only enter the exact integer pipeline at its first conversion. Once an
+      // operation produces binary64, subsequent casts use that represented value.
+      return evaluateFieldValue(exact.value, field, options);
+    }
+  }
+  return evaluateFieldValue(value, field, options);
 }
 
 type CompiledMatcher =
@@ -157,6 +206,17 @@ function extractArgsInput(
  * Compiles a `ParserSpec` once for repeated zero-overhead record parsing.
  */
 export function compileParser(spec: ParserSpec): CompiledParser {
+  const compiled = compileFixtureParser(spec);
+  return {
+    spec,
+    parse(input: RecordInput, options?: RuntimeOptions): ParseResult {
+      return compiled.parse(input, options);
+    },
+  };
+}
+
+/** Internal compiler entry point for the fixture runner. */
+export function compileFixtureParser(spec: ParserSpec): FixtureParser {
   let matcher: CompiledMatcher;
   switch (spec.match.kind) {
     case "text":
@@ -183,6 +243,7 @@ export function compileParser(spec: ParserSpec): CompiledParser {
     args: readonly unknown[] | null,
     options: RuntimeOptions,
     innerEdgeSpans: readonly ByteSpan[] = [],
+    numberLexeme?: FixtureNumberLexeme,
   ): {
     readonly spans: Readonly<Record<string, ByteSpan>>;
     readonly fields: Readonly<Record<string, ExtractedField>>;
@@ -244,7 +305,7 @@ export function compileParser(spec: ParserSpec): CompiledParser {
           if (!lookup.found) {
             extracted = outcomeToExtractedField(f, { status: "missing" });
           } else {
-            const outcome = evaluateFieldValue(lookup.value, f, options);
+            const outcome = evaluateBoundFieldValue(lookup.value, f, options, obj, cf.pathSegments, numberLexeme);
             extracted = outcomeToExtractedField(f, outcome);
           }
         }
@@ -257,7 +318,7 @@ export function compileParser(spec: ParserSpec): CompiledParser {
             message: `Argument index ${idx} out of bounds`,
           });
         } else {
-          const outcome = evaluateFieldValue(args[idx], f, options);
+          const outcome = evaluateBoundFieldValue(args[idx], f, options, args, idx, numberLexeme);
           extracted = outcomeToExtractedField(f, outcome);
         }
       } else {
@@ -279,7 +340,7 @@ export function compileParser(spec: ParserSpec): CompiledParser {
 
   return {
     spec,
-    parse(input: RecordInput, options: RuntimeOptions = {}): ParseResult {
+    parse(input: RecordInput, options: RuntimeOptions = {}, numberLexeme?: FixtureNumberLexeme): ParseResult {
       const refYear = resolveReferenceYear(options);
 
       if (matcher.kind === "text") {
@@ -361,6 +422,7 @@ export function compileParser(spec: ParserSpec): CompiledParser {
           null,
           options,
           innerEdgeSpans,
+          numberLexeme,
         );
         return {
           matched: true,
@@ -396,6 +458,8 @@ export function compileParser(spec: ParserSpec): CompiledParser {
         null,
         m.args,
         options,
+        [],
+        numberLexeme,
       );
       return {
         matched: true,

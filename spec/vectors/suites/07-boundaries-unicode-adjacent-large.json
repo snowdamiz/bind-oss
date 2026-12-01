@@ -4582,6 +4582,784 @@
           }
         }
       }
+    },
+    {
+      "id": "vec_adj_float_word_trailing_decimal",
+      "description": "adjacent float + word holes leave a bare decimal point in the word suffix",
+      "tags": [
+        "adjacent_holes",
+        "hole:float",
+        "hole:word",
+        "boundary:trailing_decimal",
+        "ambiguity:scanner_hole_boundary",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_07ADJ0002",
+        "event": "test.adjacent",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "sz="
+            },
+            {
+              "hole": "sz",
+              "class": "float"
+            },
+            {
+              "hole": "unit",
+              "class": "word"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_07ADJ0003",
+            "name": "sz",
+            "from": {
+              "hole": "sz"
+            },
+            "type": "float",
+            "semantic": "unknown"
+          },
+          {
+            "id": "fld_07ADJ0004",
+            "name": "unit",
+            "from": {
+              "hole": "unit"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "line": "sz=1.5GB",
+            "expect": {
+              "sz": 1.5,
+              "unit": "GB"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "sz=1.GB"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "sz": {
+            "status": "ok",
+            "type": "float",
+            "value": "3ff0000000000000"
+          },
+          "unit": {
+            "status": "ok",
+            "type": "string",
+            "value": ".GB"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_adj_float_word_trailing_decimal_valid_exponent_control",
+      "description": "adjacent float + word holes consume a complete decimal and exponent before the suffix",
+      "tags": [
+        "adjacent_holes",
+        "hole:float",
+        "hole:word",
+        "boundary:trailing_decimal",
+        "ambiguity:scanner_hole_boundary",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_07ADJ0002",
+        "event": "test.adjacent",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "sz="
+            },
+            {
+              "hole": "sz",
+              "class": "float"
+            },
+            {
+              "hole": "unit",
+              "class": "word"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_07ADJ0003",
+            "name": "sz",
+            "from": {
+              "hole": "sz"
+            },
+            "type": "float",
+            "semantic": "unknown"
+          },
+          {
+            "id": "fld_07ADJ0004",
+            "name": "unit",
+            "from": {
+              "hole": "unit"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "line": "sz=1.5GB",
+            "expect": {
+              "sz": 1.5,
+              "unit": "GB"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "sz=1.5e2GB"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "sz": {
+            "status": "ok",
+            "type": "float",
+            "value": "4062c00000000000"
+          },
+          "unit": {
+            "status": "ok",
+            "type": "string",
+            "value": "GB"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_adj_float_quoted_reject_trailing_decimal",
+      "description": "adjacent float + quoted holes reject a bare decimal point left before the opening quote",
+      "tags": [
+        "adjacent_holes",
+        "hole:float",
+        "hole:quoted",
+        "boundary:trailing_decimal",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_07ADJ0014",
+        "event": "test.adjacent",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "sz="
+            },
+            {
+              "hole": "sz",
+              "class": "float"
+            },
+            {
+              "hole": "unit",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_07ADJ0027",
+            "name": "sz",
+            "from": {
+              "hole": "sz"
+            },
+            "type": "float",
+            "semantic": "unknown"
+          },
+          {
+            "id": "fld_07ADJ0028",
+            "name": "unit",
+            "from": {
+              "hole": "unit"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "line": "sz=1.5\"GB\"",
+            "expect": {
+              "sz": 1.5,
+              "unit": "GB"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "sz=1.\"GB\""
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_adj_float_quoted_trailing_decimal_valid_control",
+      "description": "adjacent float + quoted holes accept a decimal with fractional digits before the opening quote",
+      "tags": [
+        "adjacent_holes",
+        "hole:float",
+        "hole:quoted",
+        "boundary:trailing_decimal",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_07ADJ0014",
+        "event": "test.adjacent",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "sz="
+            },
+            {
+              "hole": "sz",
+              "class": "float"
+            },
+            {
+              "hole": "unit",
+              "class": "quoted"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_07ADJ0027",
+            "name": "sz",
+            "from": {
+              "hole": "sz"
+            },
+            "type": "float",
+            "semantic": "unknown"
+          },
+          {
+            "id": "fld_07ADJ0028",
+            "name": "unit",
+            "from": {
+              "hole": "unit"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "line": "sz=1.5\"GB\"",
+            "expect": {
+              "sz": 1.5,
+              "unit": "GB"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "sz=1.5\"GB\""
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "sz": {
+            "status": "ok",
+            "type": "float",
+            "value": "3ff8000000000000"
+          },
+          "unit": {
+            "status": "ok",
+            "type": "string",
+            "value": "GB"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_adj_float_word_leading_dot_mantissa",
+      "description": "Adjacent float and word with leading-dot input sz=.5GB",
+      "tags": [
+        "adjacent_holes",
+        "hole:float",
+        "hole:word",
+        "boundary:leading_dot",
+        "ambiguity:scanner_hole_boundary",
+        "ieee754",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_07ADJ0002",
+        "event": "test.adjacent",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "sz="
+            },
+            {
+              "hole": "sz",
+              "class": "float"
+            },
+            {
+              "hole": "unit",
+              "class": "word"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_07ADJ0003",
+            "name": "sz",
+            "from": {
+              "hole": "sz"
+            },
+            "type": "float",
+            "semantic": "unknown"
+          },
+          {
+            "id": "fld_07ADJ0004",
+            "name": "unit",
+            "from": {
+              "hole": "unit"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "line": "sz=1.5GB",
+            "expect": {
+              "sz": 1.5,
+              "unit": "GB"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "sz=.5GB"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "sz": {
+            "status": "ok",
+            "type": "float",
+            "value": "3fe0000000000000"
+          },
+          "unit": {
+            "status": "ok",
+            "type": "string",
+            "value": "GB"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_adj_float_word_leading_dot_exponent",
+      "description": "Adjacent float and word with leading-dot input sz=-.5e2GB",
+      "tags": [
+        "adjacent_holes",
+        "hole:float",
+        "hole:word",
+        "boundary:leading_dot",
+        "ambiguity:scanner_hole_boundary",
+        "ieee754",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_07ADJ0002",
+        "event": "test.adjacent",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "sz="
+            },
+            {
+              "hole": "sz",
+              "class": "float"
+            },
+            {
+              "hole": "unit",
+              "class": "word"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_07ADJ0003",
+            "name": "sz",
+            "from": {
+              "hole": "sz"
+            },
+            "type": "float",
+            "semantic": "unknown"
+          },
+          {
+            "id": "fld_07ADJ0004",
+            "name": "unit",
+            "from": {
+              "hole": "unit"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "line": "sz=1.5GB",
+            "expect": {
+              "sz": 1.5,
+              "unit": "GB"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "sz=-.5e2GB"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "sz": {
+            "status": "ok",
+            "type": "float",
+            "value": "c049000000000000"
+          },
+          "unit": {
+            "status": "ok",
+            "type": "string",
+            "value": "GB"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_adj_float_word_leading_dot_incomplete_exponent",
+      "description": "Adjacent float and word with leading-dot input sz=+.5ex",
+      "tags": [
+        "adjacent_holes",
+        "hole:float",
+        "hole:word",
+        "boundary:leading_dot",
+        "ambiguity:scanner_hole_boundary",
+        "ieee754",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_07ADJ0002",
+        "event": "test.adjacent",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "sz="
+            },
+            {
+              "hole": "sz",
+              "class": "float"
+            },
+            {
+              "hole": "unit",
+              "class": "word"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_07ADJ0003",
+            "name": "sz",
+            "from": {
+              "hole": "sz"
+            },
+            "type": "float",
+            "semantic": "unknown"
+          },
+          {
+            "id": "fld_07ADJ0004",
+            "name": "unit",
+            "from": {
+              "hole": "unit"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "line": "sz=1.5GB",
+            "expect": {
+              "sz": 1.5,
+              "unit": "GB"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "sz=+.5ex"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "sz": {
+            "status": "ok",
+            "type": "float",
+            "value": "3fe0000000000000"
+          },
+          "unit": {
+            "status": "ok",
+            "type": "string",
+            "value": "ex"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_adj_float_word_leading_dot_no_mantissa",
+      "description": "Adjacent float and word with leading-dot input sz=.GB",
+      "tags": [
+        "adjacent_holes",
+        "hole:float",
+        "hole:word",
+        "boundary:leading_dot",
+        "ambiguity:scanner_hole_boundary",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_07ADJ0002",
+        "event": "test.adjacent",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "sz="
+            },
+            {
+              "hole": "sz",
+              "class": "float"
+            },
+            {
+              "hole": "unit",
+              "class": "word"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_07ADJ0003",
+            "name": "sz",
+            "from": {
+              "hole": "sz"
+            },
+            "type": "float",
+            "semantic": "unknown"
+          },
+          {
+            "id": "fld_07ADJ0004",
+            "name": "unit",
+            "from": {
+              "hole": "unit"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "line": "sz=1.5GB",
+            "expect": {
+              "sz": 1.5,
+              "unit": "GB"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "sz=.GB"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_adj_float_word_leading_dot_no_suffix",
+      "description": "Adjacent float and word with leading-dot input sz=.5e2",
+      "tags": [
+        "adjacent_holes",
+        "hole:float",
+        "hole:word",
+        "boundary:leading_dot",
+        "ambiguity:scanner_hole_boundary",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_07ADJ0002",
+        "event": "test.adjacent",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "sz="
+            },
+            {
+              "hole": "sz",
+              "class": "float"
+            },
+            {
+              "hole": "unit",
+              "class": "word"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_07ADJ0003",
+            "name": "sz",
+            "from": {
+              "hole": "sz"
+            },
+            "type": "float",
+            "semantic": "unknown"
+          },
+          {
+            "id": "fld_07ADJ0004",
+            "name": "unit",
+            "from": {
+              "hole": "unit"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "line": "sz=1.5GB",
+            "expect": {
+              "sz": 1.5,
+              "unit": "GB"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "sz=.5e2"
+      },
+      "expected": {
+        "matched": false
+      }
     }
   ]
 }

@@ -16,6 +16,7 @@ import type {
   HashKeys,
   MatchKind,
   ParseResult,
+  ParserField,
   ParserSpec,
   RecordInput,
   RuntimeOptions,
@@ -32,7 +33,13 @@ import {
   toVectorResult,
   type ExpectedFieldSpec,
 } from "./canonical.js";
-import { compileParser, type CompiledParser } from "./evaluate.js";
+import {
+  compileFixtureParser,
+  needsExactFixtureInt,
+  type FixtureParser,
+  type FixtureNumberLexeme,
+} from "./evaluate.js";
+import { parseExactJsonInteger } from "./json-integer.js";
 import { isPlainObject } from "./matchers.js";
 import { fromHex, hasOwn, toSafeIntOrBigInt } from "./utf8.js";
 
@@ -209,7 +216,7 @@ function extractRecordInput(raw: Readonly<Record<string, unknown>>): RecordInput
  * Direct parser calls do not use this decoder.
  */
 function parseFixtureInput(
-  parser: CompiledParser,
+  parser: FixtureParser,
   input: RecordInput,
   options: RuntimeOptions,
 ): ParseResult {
@@ -264,7 +271,7 @@ function parseFixtureInput(
       version: parser.spec.version,
     };
   }
-  return parser.parse(record, options);
+  return parser.parse(record, options, fixtureNumberLexeme());
 }
 
 function isVectorFieldResultShape(v: unknown): v is VectorFieldResult {
@@ -616,107 +623,96 @@ function scanJsonArrayElementSpans(raw: string, arrStart: number): JsonSpan[] {
   return elems;
 }
 
-function parseExactJsonTimestampNumber(
-  lexeme: string,
-):
-  | { readonly kind: "int"; readonly value: bigint }
-  | { readonly kind: "huge_int"; readonly negative: boolean }
-  | { readonly kind: "fractional" } {
-  let p = 0;
-  let negative = false;
-  if (lexeme.charCodeAt(p) === 0x2d) {
-    negative = true;
-    p++;
-  }
-  const intStart = p;
-  while (p < lexeme.length) {
-    const c = lexeme.charCodeAt(p);
-    if (c < 0x30 || c > 0x39) break;
-    p++;
-  }
-  const intPart = lexeme.slice(intStart, p);
+// Keep JSON.parse's ordinary values (including -0 and rounded JSON numbers)
+// intact. Only the fixture runner can resolve source tokens for a bound field.
+// Containers retain their identities through fixture normalization and unwrapping.
+interface FixtureSourceSpan {
+  readonly raw: string;
+  readonly span: JsonSpan;
+}
 
-  let fracPart = "";
-  if (p < lexeme.length && lexeme.charCodeAt(p) === 0x2e) {
-    p++;
-    const fracStart = p;
-    while (p < lexeme.length) {
-      const c = lexeme.charCodeAt(p);
-      if (c < 0x30 || c > 0x39) break;
-      p++;
-    }
-    fracPart = lexeme.slice(fracStart, p);
-  }
+const fixtureSources = new WeakMap<object, FixtureSourceSpan>();
 
-  let exp = 0;
-  let expOverflowSign = 0;
-  if (p < lexeme.length && (lexeme.charCodeAt(p) === 0x65 || lexeme.charCodeAt(p) === 0x45)) {
-    p++;
-    let expSign = 1;
-    if (p < lexeme.length) {
-      const ec = lexeme.charCodeAt(p);
-      if (ec === 0x2d) {
-        expSign = -1;
-        p++;
-      } else if (ec === 0x2b) {
-        p++;
+function rememberContainer(raw: string, value: unknown, span: JsonSpan | undefined): void {
+  if (span !== undefined && (isPlainObject(value) || Array.isArray(value))) {
+    fixtureSources.set(value, { raw, span });
+  }
+}
+
+function rememberFixtureInput(
+  raw: string,
+  item: Readonly<Record<string, unknown>>,
+  members: ReadonlyMap<string, JsonSpan>,
+): void {
+  // Legacy top-level object/args and standalone tests wrap the existing
+  // container. Discriminated envelopes likewise keep their payload identity.
+  rememberContainer(raw, item["object"], members.get("object"));
+  rememberContainer(raw, item["args"], members.get("args"));
+  const input = item["input"];
+  const inputSpan = members.get("input");
+  rememberContainer(raw, input, inputSpan);
+  if (inputSpan !== undefined && isPlainObject(input)) {
+    const inputMembers = scanJsonObjectMemberSpans(raw, inputSpan.start);
+    rememberContainer(raw, input["object"], inputMembers.get("object"));
+    rememberContainer(raw, input["args"], inputMembers.get("args"));
+  }
+}
+
+function hasExactFixtureFields(spec: unknown): boolean {
+  if (!isPlainObject(spec) || !Array.isArray(spec["fields"])) return false;
+  return spec["fields"].some((f: unknown) =>
+    isPlainObject(f) &&
+    isPlainObject(f["from"]) &&
+    ("path" in f["from"] || "arg" in f["from"]) &&
+    needsExactFixtureInt(f as unknown as ParserField),
+  );
+}
+
+/** Resolve only the selected path/arg, sharing scans of common ancestors. */
+function fixtureNumberLexeme(): FixtureNumberLexeme {
+  const objectSpans = new Map<number, Map<string, JsonSpan>>();
+  const arraySpans = new Map<number, JsonSpan[]>();
+  return (record, path, value) => {
+    const source = fixtureSources.get(record);
+    if (source === undefined) return undefined;
+    const { raw } = source;
+    let span: JsonSpan | undefined = source.span;
+    if (typeof path === "number") {
+      if (raw.charCodeAt(span.start) !== 0x5b) return undefined;
+      let elements = arraySpans.get(span.start);
+      if (elements === undefined) {
+        elements = scanJsonArrayElementSpans(raw, span.start);
+        arraySpans.set(span.start, elements);
+      }
+      span = elements[path];
+    } else {
+      for (const key of path) {
+        if (span === undefined || raw.charCodeAt(span.start) !== 0x7b) return undefined;
+        let members = objectSpans.get(span.start);
+        if (members === undefined) {
+          members = scanJsonObjectMemberSpans(raw, span.start);
+          objectSpans.set(span.start, members);
+        }
+        span = members.get(key);
       }
     }
-    let expNz = p;
-    while (expNz < lexeme.length && lexeme.charCodeAt(expNz) === 0x30) {
-      expNz++;
-    }
-    const expDigits = lexeme.slice(expNz);
-    if (expDigits.length === 0) {
-      exp = 0;
-    } else if (expDigits.length > 8) {
-      expOverflowSign = expSign;
-    } else {
-      exp = expSign * Number(expDigits);
-    }
-  }
-
-  const combined = intPart + fracPart;
-  let firstNz = 0;
-  while (firstNz < combined.length && combined.charCodeAt(firstNz) === 0x30) {
-    firstNz++;
-  }
-  if (firstNz === combined.length) {
-    return { kind: "int", value: 0n };
-  }
-  let lastNz = combined.length - 1;
-  while (lastNz > firstNz && combined.charCodeAt(lastNz) === 0x30) {
-    lastNz--;
-  }
-  const sigDigits = combined.slice(firstNz, lastNz + 1);
-  const trailingZeros = combined.length - 1 - lastNz;
-
-  if (expOverflowSign < 0) {
-    return { kind: "fractional" };
-  }
-  if (expOverflowSign > 0) {
-    return { kind: "huge_int", negative };
-  }
-  const lsdExp = exp - fracPart.length + trailingZeros;
-  if (lsdExp < 0) {
-    return { kind: "fractional" };
-  }
-  if (sigDigits.length + lsdExp > 25) {
-    return { kind: "huge_int", negative };
-  }
-  return {
-    kind: "int",
-    value: BigInt((negative ? "-" : "") + sigDigits + "0".repeat(lsdExp)),
+    if (span === undefined || !isJsonNumberStart(raw.charCodeAt(span.start))) return undefined;
+    const lexeme = raw.slice(span.start, span.end);
+    // Ignore source data if a caller changed the represented numeric value.
+    return Object.is(Number(lexeme), value) ? lexeme : undefined;
   };
 }
 
-function applyExactTimestampLexeme(
+function applyExactIntegerLexeme(
   obj: Record<string, unknown>,
   key: string,
   rawLexeme: string,
+  type: "int" | "timestamp",
 ): void {
-  const exact = parseExactJsonTimestampNumber(rawLexeme);
+  const exact = parseExactJsonInteger(rawLexeme, type === "int" ? 19 : 25);
   if (exact.kind === "int") {
+    // Preserve a plain integer expectation's existing negative-zero representation.
+    if (type === "int" && exact.value === 0n && Object.is(obj[key], -0)) return;
     setJsonProp(obj, key, toSafeIntOrBigInt(exact.value));
   } else if (exact.kind === "huge_int") {
     setJsonProp(obj, key, exact.negative ? -(10n ** 30n) : 10n ** 30n);
@@ -730,28 +726,28 @@ function applyExactTimestampLexeme(
   }
 }
 
-function collectTimestampFieldNames(spec: unknown): ReadonlySet<string> | null {
+function collectIntegerFieldTypes(spec: unknown): ReadonlyMap<string, "int" | "timestamp"> | null {
   if (!isPlainObject(spec) || !Array.isArray(spec["fields"])) {
     return null;
   }
-  let names: Set<string> | null = null;
+  let names: Map<string, "int" | "timestamp"> | null = null;
   for (let i = 0; i < spec["fields"].length; i++) {
     const f = spec["fields"][i];
-    if (isPlainObject(f) && f["type"] === "timestamp" && typeof f["name"] === "string") {
+    if (isPlainObject(f) && (f["type"] === "int" || f["type"] === "timestamp") && typeof f["name"] === "string") {
       if (names === null) {
-        names = new Set<string>();
+        names = new Map();
       }
-      names.add(f["name"]);
+      names.set(f["name"], f["type"]);
     }
   }
   return names;
 }
 
-function hasNumericTimestampExpectation(
+function hasNumericIntegerExpectation(
   expectObj: Record<string, unknown>,
-  tsFields: ReadonlySet<string>,
+  integerFields: ReadonlyMap<string, "int" | "timestamp">,
 ): boolean {
-  for (const fieldName of tsFields) {
+  for (const fieldName of integerFields.keys()) {
     if (hasOwn(expectObj, fieldName) && typeof expectObj[fieldName] === "number") {
       return true;
     }
@@ -760,54 +756,47 @@ function hasNumericTimestampExpectation(
 }
 
 /**
- * Parses a JSON fixture string while preserving exact decimal/exponent semantics
- * (and rejecting fractional values) for expected timestamp numbers across both
- * vector `expected.fields.<name>` envelopes and standalone `ParserSpec.tests[].expect`
- * / plain `expect` maps.
- *
- * Uses `JSON.parse` for all ordinary JSON values and scans only the relevant
- * top-level structural spans iteratively (O(1) call stack) so deeply nested
- * payloads containing the word "timestamp" never overflow the stack and non-timestamp
- * JSON expectations (including fields named `"fields"`, wide numbers, and `-0`)
- * remain completely untouched. Pure ES2022 (Node 20 compatible, no `context.source`).
+ * Preserve numeric source spans for fixture-bound Int64 conversions, and
+ * exact integer expectations in plain maps (plus vector timestamp numbers).
+ * Structured input and ordinary JSON expectations otherwise use JSON.parse
+ * unchanged. Span scans are iterative and use last-wins member semantics,
+ * including escaped keys. Pure ES2022 (no reviver context.source).
  */
-function parseJsonPreservingUnsafeTimestampInts(raw: string): unknown {
+function parseJsonWithExactIntegers(raw: string): unknown {
   const fast: unknown = JSON.parse(raw);
-  if (!raw.includes("timestamp") && !raw.includes("\\u")) {
+  if (!raw.includes("timestamp") && !raw.includes("int") && !raw.includes("\\u")) {
     return fast;
   }
 
   function patchPlainExpectMap(
     expectObj: Record<string, unknown>,
     objStart: number,
-    tsFields: ReadonlySet<string>,
+    integerFields: ReadonlyMap<string, "int" | "timestamp">,
   ): void {
-    if (!hasNumericTimestampExpectation(expectObj, tsFields)) return;
+    if (!hasNumericIntegerExpectation(expectObj, integerFields)) return;
     if (raw.charCodeAt(objStart) !== 0x7b) return;
     const expMembers = scanJsonObjectMemberSpans(raw, objStart);
     for (const [fieldName, valSpan] of expMembers) {
-      if (!tsFields.has(fieldName)) continue;
+      const type = integerFields.get(fieldName);
+      if (type === undefined) continue;
       if (!hasOwn(expectObj, fieldName) || typeof expectObj[fieldName] !== "number") continue;
       if (!isJsonNumberStart(raw.charCodeAt(valSpan.start))) continue;
-      applyExactTimestampLexeme(expectObj, fieldName, raw.slice(valSpan.start, valSpan.end));
+      applyExactIntegerLexeme(expectObj, fieldName, raw.slice(valSpan.start, valSpan.end), type);
     }
   }
 
   function patchParserSpec(specObj: Record<string, unknown>, objStart: number): void {
-    const tsFields = collectTimestampFieldNames(specObj);
-    if (tsFields === null) return;
+    const integerFields = collectIntegerFieldTypes(specObj);
+    const needInputSpans = hasExactFixtureFields(specObj);
+    if (integerFields === null && !needInputSpans) return;
     const tests = specObj["tests"];
     if (!Array.isArray(tests) || tests.length === 0) return;
 
-    let anyCandidate = false;
-    for (let i = 0; i < tests.length; i++) {
-      const t = tests[i];
-      if (isPlainObject(t) && isPlainObject(t["expect"]) && hasNumericTimestampExpectation(t["expect"], tsFields)) {
-        anyCandidate = true;
-        break;
-      }
-    }
-    if (!anyCandidate) return;
+    const anyExpectationCandidate = integerFields !== null && tests.some(
+      (t: unknown) => isPlainObject(t) && isPlainObject(t["expect"]) &&
+        hasNumericIntegerExpectation(t["expect"], integerFields),
+    );
+    if (!needInputSpans && !anyExpectationCandidate) return;
     if (raw.charCodeAt(objStart) !== 0x7b) return;
 
     const specMembers = scanJsonObjectMemberSpans(raw, objStart);
@@ -819,13 +808,17 @@ function parseJsonPreservingUnsafeTimestampInts(raw: string): unknown {
       const t = tests[i];
       if (!isPlainObject(t)) continue;
       const exp = t["expect"];
-      if (!isPlainObject(exp) || !hasNumericTimestampExpectation(exp, tsFields)) continue;
+      const needExpectPatch = integerFields !== null && isPlainObject(exp) &&
+        hasNumericIntegerExpectation(exp, integerFields);
+      if (!needInputSpans && !needExpectPatch) continue;
       const tSpan = testSpans[i]!;
       if (raw.charCodeAt(tSpan.start) !== 0x7b) continue;
       const tMembers = scanJsonObjectMemberSpans(raw, tSpan.start);
+      if (needInputSpans) rememberFixtureInput(raw, t, tMembers);
       const expSpan = tMembers.get("expect");
-      if (expSpan === undefined) continue;
-      patchPlainExpectMap(exp, expSpan.start, tsFields);
+      if (needExpectPatch && expSpan !== undefined) {
+        patchPlainExpectMap(exp, expSpan.start, integerFields);
+      }
     }
   }
 
@@ -841,7 +834,7 @@ function parseJsonPreservingUnsafeTimestampInts(raw: string): unknown {
           : undefined;
     const specVal = caseVal["spec"];
     const specIsParserSpec = isParserSpecObject(specVal);
-    const tsFields = collectTimestampFieldNames(specVal);
+    const integerFields = collectIntegerFieldTypes(specVal);
 
     const exp = expKey !== undefined ? caseVal[expKey] : undefined;
     const hasPlainExp = isPlainObject(exp);
@@ -871,22 +864,24 @@ function parseJsonPreservingUnsafeTimestampInts(raw: string): unknown {
             }
           } else if (
             !(vals.length > 0 && vals.every((v) => isCanonicalFieldResultShape(v))) &&
-            tsFields !== null &&
-            hasNumericTimestampExpectation(fields, tsFields)
+            integerFields !== null &&
+            hasNumericIntegerExpectation(fields, integerFields)
           ) {
             expMode = "matched_plain_fields";
           }
         }
-      } else if (tsFields !== null && hasNumericTimestampExpectation(exp, tsFields)) {
+      } else if (integerFields !== null && hasNumericIntegerExpectation(exp, integerFields)) {
         expMode = "plain_expect";
       }
     }
 
+    const needInputSpans = hasExactFixtureFields(specVal);
     const needSpecPatch =
-      specIsParserSpec && tsFields !== null && specVal.tests.length > 0;
-    if (!needSpecPatch && expMode === "none") return;
+      specIsParserSpec && (integerFields !== null || needInputSpans) && specVal.tests.length > 0;
+    if (!needInputSpans && !needSpecPatch && expMode === "none") return;
 
     const caseMembers = scanJsonObjectMemberSpans(raw, caseStart);
+    if (needInputSpans) rememberFixtureInput(raw, caseVal, caseMembers);
     if (needSpecPatch) {
       const specSpan = caseMembers.get("spec");
       if (specSpan !== undefined && isPlainObject(specVal)) {
@@ -899,7 +894,7 @@ function parseJsonPreservingUnsafeTimestampInts(raw: string): unknown {
     if (expSpan === undefined || raw.charCodeAt(expSpan.start) !== 0x7b) return;
 
     if (expMode === "plain_expect") {
-      patchPlainExpectMap(exp, expSpan.start, tsFields!);
+      patchPlainExpectMap(exp, expSpan.start, integerFields!);
       return;
     }
 
@@ -909,7 +904,7 @@ function parseJsonPreservingUnsafeTimestampInts(raw: string): unknown {
     const fieldsObj = exp["fields"] as Record<string, unknown>;
 
     if (expMode === "matched_plain_fields") {
-      patchPlainExpectMap(fieldsObj, fieldsSpan.start, tsFields!);
+      patchPlainExpectMap(fieldsObj, fieldsSpan.start, integerFields!);
       return;
     }
 
@@ -932,7 +927,7 @@ function parseJsonPreservingUnsafeTimestampInts(raw: string): unknown {
       if (valSpan === undefined || !isJsonNumberStart(raw.charCodeAt(valSpan.start))) {
         continue;
       }
-      applyExactTimestampLexeme(fieldVal, "value", raw.slice(valSpan.start, valSpan.end));
+      applyExactIntegerLexeme(fieldVal, "value", raw.slice(valSpan.start, valSpan.end), "timestamp");
     }
   }
 
@@ -988,7 +983,7 @@ export function parseFixturePayload(rawText: string, sourceName = "fixture"): Ve
 
   // Try standard JSON first
   try {
-    const parsed: unknown = parseJsonPreservingUnsafeTimestampInts(trimmed);
+    const parsed: unknown = parseJsonWithExactIntegers(trimmed);
     if (Array.isArray(parsed)) {
       return parsed.map((item, idx) => normalizeVectorCase(item, idx, sourceName));
     }
@@ -1029,7 +1024,7 @@ export function parseFixturePayload(rawText: string, sourceName = "fixture"): Ve
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i]!.trim();
       if (line.length === 0) continue;
-      const item: unknown = parseJsonPreservingUnsafeTimestampInts(line);
+      const item: unknown = parseJsonWithExactIntegers(line);
       if (isParserSpecObject(item)) {
         cases.push(...expandParserSpecToCases(item, `${sourceName}:L${i + 1}`));
       } else {
@@ -1080,7 +1075,7 @@ export function runVectorCases(
   defaultOptions?: RuntimeOptions,
   runOptions: RunVectorCasesOptions = {},
 ): RunnerReport {
-  const compilerCache = new WeakMap<ParserSpec, CompiledParser>();
+  const compilerCache = new WeakMap<ParserSpec, FixtureParser>();
   const results: CanonicalResult[] = [];
   const vectorResults: VectorResultEntry[] = [];
   const checks: CaseCheckOutcome[] = [];
@@ -1091,7 +1086,7 @@ export function runVectorCases(
     const c = cases[i]!;
     let parser = compilerCache.get(c.spec);
     if (parser === undefined) {
-      parser = compileParser(c.spec);
+      parser = compileFixtureParser(c.spec);
       compilerCache.set(c.spec, parser);
     }
 

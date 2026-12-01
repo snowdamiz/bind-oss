@@ -4692,6 +4692,1009 @@
       "expected": {
         "matched": false
       }
+    },
+    {
+      "id": "vec_hole_float_reject_trailing_decimal",
+      "description": "terminal float hole rejects a decimal point with no fractional digits",
+      "tags": [
+        "hole:float",
+        "boundary:trailing_decimal",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEFLT01",
+        "event": "test.hole.float",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "f="
+            },
+            {
+              "hole": "f",
+              "class": "float"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01FLT00001",
+            "name": "f",
+            "from": {
+              "hole": "f"
+            },
+            "type": "float",
+            "semantic": "ratio"
+          }
+        ],
+        "tests": [
+          {
+            "line": "f=0.75",
+            "expect": {
+              "f": 0.75
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "f=1."
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_float_reject_trailing_decimal_before_exponent",
+      "description": "terminal float hole rejects a decimal point immediately followed by an exponent",
+      "tags": [
+        "hole:float",
+        "boundary:trailing_decimal",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEFLT01",
+        "event": "test.hole.float",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "f="
+            },
+            {
+              "hole": "f",
+              "class": "float"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01FLT00001",
+            "name": "f",
+            "from": {
+              "hole": "f"
+            },
+            "type": "float",
+            "semantic": "ratio"
+          }
+        ],
+        "tests": [
+          {
+            "line": "f=0.75",
+            "expect": {
+              "f": 0.75
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "f=-1.e2"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_float_reject_trailing_decimal_before_exponent_lit",
+      "description": "float bounded by the historical 'e1' literal rejects the scan window '1.'",
+      "tags": [
+        "hole:float",
+        "boundary:trailing_decimal",
+        "boundary:following_literal",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEFLT03",
+        "event": "test.hole.float_before_exp",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "v="
+            },
+            {
+              "hole": "v",
+              "class": "float"
+            },
+            {
+              "lit": "e1"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01FLT00003",
+            "name": "v",
+            "from": {
+              "hole": "v"
+            },
+            "type": "float",
+            "semantic": "ratio"
+          }
+        ],
+        "tests": [
+          {
+            "line": "v=1.5e1",
+            "expect": {
+              "v": 1.5
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "v=1.e1"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_float_reject_trailing_decimal_before_dot_zero_lit",
+      "description": "float bounded by the leftmost '.0' literal rejects the scan window '42.'",
+      "tags": [
+        "hole:float",
+        "boundary:trailing_decimal",
+        "boundary:following_literal",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEFLT04",
+        "event": "test.hole.float_before_dot_zero",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "v="
+            },
+            {
+              "hole": "v",
+              "class": "float"
+            },
+            {
+              "lit": ".0"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01FLT00004",
+            "name": "v",
+            "from": {
+              "hole": "v"
+            },
+            "type": "float",
+            "semantic": "ratio"
+          }
+        ],
+        "tests": [
+          {
+            "line": "v=42.0",
+            "expect": {
+              "v": 42
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "v=42..0"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_float_trailing_decimal_valid_exponent_control",
+      "description": "terminal float hole accepts a decimal with fractional digits and an exponent",
+      "tags": [
+        "hole:float",
+        "boundary:trailing_decimal",
+        "type:float",
+        "ieee754",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEFLT01",
+        "event": "test.hole.float",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "f="
+            },
+            {
+              "hole": "f",
+              "class": "float"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01FLT00001",
+            "name": "f",
+            "from": {
+              "hole": "f"
+            },
+            "type": "float",
+            "semantic": "ratio"
+          }
+        ],
+        "tests": [
+          {
+            "line": "f=0.75",
+            "expect": {
+              "f": 0.75
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "f=-1.25e2"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "f": {
+            "status": "ok",
+            "type": "float",
+            "value": "c05f400000000000"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_hole_float_leading_dot_unsigned",
+      "description": "Terminal float grammar with leading-dot input .5",
+      "tags": [
+        "hole:float",
+        "type:float",
+        "boundary:leading_dot",
+        "ieee754",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEFLT01",
+        "event": "test.hole.float",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "f="
+            },
+            {
+              "hole": "f",
+              "class": "float"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01FLT00001",
+            "name": "f",
+            "from": {
+              "hole": "f"
+            },
+            "type": "float",
+            "semantic": "ratio"
+          }
+        ],
+        "tests": [
+          {
+            "line": "f=0.75",
+            "expect": {
+              "f": 0.75
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "f=.5"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "f": {
+            "status": "ok",
+            "type": "float",
+            "value": "3fe0000000000000"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_hole_float_leading_dot_negative",
+      "description": "Terminal float grammar with leading-dot input -.5",
+      "tags": [
+        "hole:float",
+        "type:float",
+        "boundary:leading_dot",
+        "ieee754",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEFLT01",
+        "event": "test.hole.float",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "f="
+            },
+            {
+              "hole": "f",
+              "class": "float"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01FLT00001",
+            "name": "f",
+            "from": {
+              "hole": "f"
+            },
+            "type": "float",
+            "semantic": "ratio"
+          }
+        ],
+        "tests": [
+          {
+            "line": "f=0.75",
+            "expect": {
+              "f": 0.75
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "f=-.5"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "f": {
+            "status": "ok",
+            "type": "float",
+            "value": "bfe0000000000000"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_hole_float_leading_dot_positive_exponent",
+      "description": "Terminal float grammar with leading-dot input +.5E+2",
+      "tags": [
+        "hole:float",
+        "type:float",
+        "boundary:leading_dot",
+        "ieee754",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEFLT01",
+        "event": "test.hole.float",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "f="
+            },
+            {
+              "hole": "f",
+              "class": "float"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01FLT00001",
+            "name": "f",
+            "from": {
+              "hole": "f"
+            },
+            "type": "float",
+            "semantic": "ratio"
+          }
+        ],
+        "tests": [
+          {
+            "line": "f=0.75",
+            "expect": {
+              "f": 0.75
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "f=+.5E+2"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "f": {
+            "status": "ok",
+            "type": "float",
+            "value": "4049000000000000"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_hole_float_leading_dot_negative_exponent",
+      "description": "Terminal float grammar with leading-dot input .5e-2",
+      "tags": [
+        "hole:float",
+        "type:float",
+        "boundary:leading_dot",
+        "ieee754",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEFLT01",
+        "event": "test.hole.float",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "f="
+            },
+            {
+              "hole": "f",
+              "class": "float"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01FLT00001",
+            "name": "f",
+            "from": {
+              "hole": "f"
+            },
+            "type": "float",
+            "semantic": "ratio"
+          }
+        ],
+        "tests": [
+          {
+            "line": "f=0.75",
+            "expect": {
+              "f": 0.75
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "f=.5e-2"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "f": {
+            "status": "ok",
+            "type": "float",
+            "value": "3f747ae147ae147b"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_hole_float_leading_dot_reject_signed_dot",
+      "description": "Terminal float grammar with leading-dot input +.",
+      "tags": [
+        "hole:float",
+        "type:float",
+        "boundary:leading_dot",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEFLT01",
+        "event": "test.hole.float",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "f="
+            },
+            {
+              "hole": "f",
+              "class": "float"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01FLT00001",
+            "name": "f",
+            "from": {
+              "hole": "f"
+            },
+            "type": "float",
+            "semantic": "ratio"
+          }
+        ],
+        "tests": [
+          {
+            "line": "f=0.75",
+            "expect": {
+              "f": 0.75
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "f=+."
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_float_leading_dot_reject_missing_mantissa",
+      "description": "Terminal float grammar with leading-dot input .e2",
+      "tags": [
+        "hole:float",
+        "type:float",
+        "boundary:leading_dot",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEFLT01",
+        "event": "test.hole.float",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "f="
+            },
+            {
+              "hole": "f",
+              "class": "float"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01FLT00001",
+            "name": "f",
+            "from": {
+              "hole": "f"
+            },
+            "type": "float",
+            "semantic": "ratio"
+          }
+        ],
+        "tests": [
+          {
+            "line": "f=0.75",
+            "expect": {
+              "f": 0.75
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "f=.e2"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_float_leading_dot_reject_missing_exponent_digits",
+      "description": "Terminal float grammar with leading-dot input -.5e+",
+      "tags": [
+        "hole:float",
+        "type:float",
+        "boundary:leading_dot",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEFLT01",
+        "event": "test.hole.float",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "f="
+            },
+            {
+              "hole": "f",
+              "class": "float"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01FLT00001",
+            "name": "f",
+            "from": {
+              "hole": "f"
+            },
+            "type": "float",
+            "semantic": "ratio"
+          }
+        ],
+        "tests": [
+          {
+            "line": "f=0.75",
+            "expect": {
+              "f": 0.75
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "f=-.5e+"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_float_leading_dot_before_literal",
+      "description": "float bounded by the following literal e1 accepts a leading-dot mantissa",
+      "tags": [
+        "hole:float",
+        "boundary:leading_dot",
+        "boundary:following_literal",
+        "ieee754",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEFLT03",
+        "event": "test.hole.float_before_exp",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "v="
+            },
+            {
+              "hole": "v",
+              "class": "float"
+            },
+            {
+              "lit": "e1"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01FLT00003",
+            "name": "v",
+            "from": {
+              "hole": "v"
+            },
+            "type": "float",
+            "semantic": "ratio"
+          }
+        ],
+        "tests": [
+          {
+            "line": "v=1.5e1",
+            "expect": {
+              "v": 1.5
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "v=-.5e1"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "v": {
+            "status": "ok",
+            "type": "float",
+            "value": "bfe0000000000000"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_hole_float_leading_dot_before_literal_reject_bare_dot",
+      "description": "float bounded by the following literal e1 rejects a bare dot",
+      "tags": [
+        "hole:float",
+        "boundary:leading_dot",
+        "boundary:following_literal",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEFLT03",
+        "event": "test.hole.float_before_exp",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "v="
+            },
+            {
+              "hole": "v",
+              "class": "float"
+            },
+            {
+              "lit": "e1"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01FLT00003",
+            "name": "v",
+            "from": {
+              "hole": "v"
+            },
+            "type": "float",
+            "semantic": "ratio"
+          }
+        ],
+        "tests": [
+          {
+            "line": "v=1.5e1",
+            "expect": {
+              "v": 1.5
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "v=.e1"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_hole_float_leading_dot_string_lexeme",
+      "description": "float hole bound to string preserves the signed leading-dot lexeme",
+      "tags": [
+        "hole:float",
+        "type:string",
+        "boundary:leading_dot",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_01HOLEFLT02",
+        "event": "test.hole.float_str",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "lit": "f="
+            },
+            {
+              "hole": "f",
+              "class": "float"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_01FLT00002",
+            "name": "f",
+            "from": {
+              "hole": "f"
+            },
+            "type": "string",
+            "semantic": "text"
+          }
+        ],
+        "tests": [
+          {
+            "line": "f=1.50",
+            "expect": {
+              "f": "1.50"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "f=+.50E-2"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "f": {
+            "status": "ok",
+            "type": "string",
+            "value": "+.50E-2"
+          }
+        }
+      }
     }
   ]
 }

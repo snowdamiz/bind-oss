@@ -155,8 +155,20 @@ export function scanHexBytes(
   return pos > digitStart ? pos : -1;
 }
 
+function readHexQuad(bytes: Uint8Array, start: number, end: number): number {
+  if (start + 4 > end) return -1;
+  let value = 0;
+  for (let i = start; i < start + 4; i++) {
+    const digit = hexValue(bytes[i]!);
+    if (digit < 0) return -1;
+    value = (value << 4) | digit;
+  }
+  return value;
+}
+
 /**
- * Scans a single-quoted or double-quoted string with backslash escapes.
+ * Scans a single-quoted or double-quoted string with JSON escapes plus escaped
+ * apostrophe. Validate before unescaping, including Unicode surrogate pairs.
  */
 export function scanQuotedBytes(
   bytes: Uint8Array,
@@ -172,15 +184,46 @@ export function scanQuotedBytes(
   while (pos < end) {
     const b = bytes[pos]!;
     if (b === 0x5c /* '\\' */) {
-      if (pos + 1 >= end) {
+      pos++;
+      if (pos >= end) return -1;
+      const esc = bytes[pos]!;
+      if (
+        esc === 0x22 || // "
+        esc === 0x27 || // '
+        esc === 0x5c || // \
+        esc === 0x2f || // /
+        esc === 0x62 || // b
+        esc === 0x66 || // f
+        esc === 0x6e || // n
+        esc === 0x72 || // r
+        esc === 0x74 // t
+      ) {
+        pos++;
+      } else if (esc === 0x75 /* 'u' */) {
+        const code = readHexQuad(bytes, pos + 1, end);
+        if (code < 0) return -1;
+        pos += 5;
+        if (code >= 0xd800 && code <= 0xdbff) {
+          // A high surrogate must be immediately followed by an escaped low
+          // surrogate; neither a lone surrogate nor a malformed pair is text.
+          if (pos + 6 > end || bytes[pos] !== 0x5c || bytes[pos + 1] !== 0x75) {
+            return -1;
+          }
+          const low = readHexQuad(bytes, pos + 2, end);
+          if (low < 0xdc00 || low > 0xdfff) return -1;
+          pos += 6;
+        } else if (code >= 0xdc00 && code <= 0xdfff) {
+          return -1;
+        }
+      } else {
         return -1;
       }
-      pos += 2;
       continue;
     }
     if (b === quote) {
       return pos + 1;
     }
+    if (b < 0x20) return -1; // JSON-style strings require escaped controls.
     pos++;
   }
   return -1;

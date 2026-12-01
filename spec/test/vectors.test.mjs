@@ -179,6 +179,14 @@ describe("Golden vector coverage matrix", () => {
     assert.ok(s.tags.has("adjacent_holes"), "Missing adjacent_holes vectors");
     assert.ok(s.tags.has("boundary:following_literal"), "Missing overlapping-literal boundary vectors");
     assert.ok(s.tags.has("ambiguity:scanner_hole_boundary"), "Missing scanner_hole_boundary tag");
+    assert.ok(s.tags.has("boundary:trailing_decimal"), "Missing trailing decimal cases");
+    assert.ok(s.tags.has("boundary:leading_dot"), "Missing leading-dot decimal cases");
+    assert.ok(s.tags.has("boundary:float_text_diagnostic"), "Missing direct text-to-float diagnostic cases");
+    assert.ok(s.tags.has("boundary:strict_quoted_escape"), "Missing strict quoted escape cases");
+    assert.ok(s.tags.has("boundary:quoted_unicode"), "Missing escaped surrogate and control cases");
+    assert.ok(s.tags.has("boundary:bool_numeric_cast"), "Missing bool-to-number cast cases");
+    assert.ok(s.tags.has("boundary:strict_numeric_scale"), "Missing structured numeric string scale cases");
+    assert.ok(s.tags.has("boundary:strict_numeric_unit"), "Missing structured numeric string unit cases");
     assert.ok(s.tags.has("ambiguity:prescrubbed_token_transforms"), "Missing prescrubbed_token_transforms tag");
     assert.ok(s.tags.has("ambiguity:pii_default_transform_placement"), "Missing pii_default_transform_placement tag");
     assert.ok(s.tags.has("ambiguity:offsetless_time"), "Missing offsetless_time tag");

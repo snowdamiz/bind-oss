@@ -476,7 +476,6 @@ function parseExactDecimalSecondsToMs(str: string): bigint | null {
     if (c < 0x30 || c > 0x39) break;
     pos++;
   }
-  if (pos === intStart) return null;
   const intPart = str.slice(intStart, pos);
 
   let fracPart = "";
@@ -491,6 +490,8 @@ function parseExactDecimalSecondsToMs(str: string): bigint | null {
     if (pos === fracStart) return null;
     fracPart = str.slice(fracStart, pos);
   }
+  // A leading-dot mantissa is valid, but a sign or exponent alone is not.
+  if (intPart.length === 0 && fracPart.length === 0) return null;
 
   let exp = 0;
   let expOverflowSign = 0;

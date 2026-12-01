@@ -736,6 +736,98 @@ export function buildSuite01() {
     })
   );
 
+  // A decimal point belongs to a float lexeme only when followed by digits.
+  // In a literal-bounded hole the entire scan window must still be consumed.
+  vectors.push(
+    vec({
+      id: "vec_hole_float_reject_trailing_decimal",
+      description: "terminal float hole rejects a decimal point with no fractional digits",
+      tags: ["hole:float", "boundary:trailing_decimal", "no_match"],
+      spec: floatSpec,
+      input: textInput("f=1."),
+      expected: noMatch(),
+    }),
+    vec({
+      id: "vec_hole_float_reject_trailing_decimal_before_exponent",
+      description: "terminal float hole rejects a decimal point immediately followed by an exponent",
+      tags: ["hole:float", "boundary:trailing_decimal", "no_match"],
+      spec: floatSpec,
+      input: textInput("f=-1.e2"),
+      expected: noMatch(),
+    }),
+    vec({
+      id: "vec_hole_float_reject_trailing_decimal_before_exponent_lit",
+      description: "float bounded by the historical 'e1' literal rejects the scan window '1.'",
+      tags: ["hole:float", "boundary:trailing_decimal", "boundary:following_literal", "no_match"],
+      spec: floatBeforeExpLitSpec,
+      input: textInput("v=1.e1"),
+      expected: noMatch(),
+    }),
+    vec({
+      id: "vec_hole_float_reject_trailing_decimal_before_dot_zero_lit",
+      description: "float bounded by the leftmost '.0' literal rejects the scan window '42.'",
+      tags: ["hole:float", "boundary:trailing_decimal", "boundary:following_literal", "no_match"],
+      spec: floatBeforeDotZeroLitSpec,
+      input: textInput("v=42..0"),
+      expected: noMatch(),
+    }),
+    vec({
+      id: "vec_hole_float_trailing_decimal_valid_exponent_control",
+      description: "terminal float hole accepts a decimal with fractional digits and an exponent",
+      tags: ["hole:float", "boundary:trailing_decimal", "type:float", "ieee754"],
+      spec: floatSpec,
+      input: textInput("f=-1.25e2"),
+      expected: match({ f: okFloat(-125) }),
+    })
+  );
+
+  // Leading-dot mantissas use the same grammar with or without a sign,
+  // exponent, and an immediately following literal.
+  for (const [label, raw, expected] of [
+    ["unsigned", ".5", match({ f: okFloat(0.5) })],
+    ["negative", "-.5", match({ f: okFloat(-0.5) })],
+    ["positive_exponent", "+.5E+2", match({ f: okFloat(50) })],
+    ["negative_exponent", ".5e-2", match({ f: okFloat(0.005) })],
+    ["reject_signed_dot", "+.", noMatch()],
+    ["reject_missing_mantissa", ".e2", noMatch()],
+    ["reject_missing_exponent_digits", "-.5e+", noMatch()],
+  ]) {
+    vectors.push(vec({
+      id: `vec_hole_float_leading_dot_${label}`,
+      description: `Terminal float grammar with leading-dot input ${raw}`,
+      tags: ["hole:float", "type:float", "boundary:leading_dot", expected.matched ? "ieee754" : "no_match"],
+      spec: floatSpec,
+      input: textInput(`f=${raw}`),
+      expected,
+    }));
+  }
+  vectors.push(
+    vec({
+      id: "vec_hole_float_leading_dot_before_literal",
+      description: "float bounded by the following literal e1 accepts a leading-dot mantissa",
+      tags: ["hole:float", "boundary:leading_dot", "boundary:following_literal", "ieee754"],
+      spec: floatBeforeExpLitSpec,
+      input: textInput("v=-.5e1"),
+      expected: match({ v: okFloat(-0.5) }),
+    }),
+    vec({
+      id: "vec_hole_float_leading_dot_before_literal_reject_bare_dot",
+      description: "float bounded by the following literal e1 rejects a bare dot",
+      tags: ["hole:float", "boundary:leading_dot", "boundary:following_literal", "no_match"],
+      spec: floatBeforeExpLitSpec,
+      input: textInput("v=.e1"),
+      expected: noMatch(),
+    }),
+    vec({
+      id: "vec_hole_float_leading_dot_string_lexeme",
+      description: "float hole bound to string preserves the signed leading-dot lexeme",
+      tags: ["hole:float", "type:string", "boundary:leading_dot"],
+      spec: floatAsStrSpec,
+      input: textInput("f=+.50E-2"),
+      expected: match({ f: okStr("+.50E-2") }),
+    })
+  );
+
   return {
     suite: "01-holes-word-int-float",
     description: "Golden conformance vectors covering word (including default class), int, and float hole classes with boundary values, overlapping literals, and overflow semantics.",

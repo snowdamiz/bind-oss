@@ -549,7 +549,9 @@ function applySingleTransform(
           ),
         };
       }
-      const num = toDouble(val, false);
+      // scale and unit explicitly accept strict numeric strings; implicit
+      // field conversion retains its typed-string rules.
+      const num = toDouble(val, true);
       if (!num.ok) {
         return { terminal: err(num.code, num.message) };
       }
@@ -586,8 +588,10 @@ function applySingleTransform(
         };
       }
 
+      // Like scale, unit is an explicit numeric operation. Structured strings
+      // use the strict binary64 conversion (not the text-hole exact-int path).
       if (fromFactor === toFactor) {
-        const num = toDouble(val, false);
+        const num = toDouble(val, true);
         if (!num.ok) return { terminal: err(num.code, num.message) };
         return { next: { kind: "float", value: num.value } };
       }
@@ -613,7 +617,7 @@ function applySingleTransform(
             return { next: { kind: "int", value: prod } };
           }
         }
-        const num = toDouble(val, false);
+        const num = toDouble(val, true);
         if (!num.ok) return { terminal: err(num.code, num.message) };
         const res = num.value * Number(mul);
         if (!Number.isFinite(res)) {
@@ -624,7 +628,7 @@ function applySingleTransform(
 
       if (toFactor % fromFactor === 0n) {
         const div = toFactor / fromFactor;
-        const num = toDouble(val, false);
+        const num = toDouble(val, true);
         if (!num.ok) return { terminal: err(num.code, num.message) };
         // Single IEEE 754 division (never multiply by reciprocal)
         const res = num.value / Number(div);
@@ -638,7 +642,7 @@ function applySingleTransform(
       const g = gcdBigInt(fromFactor, toFactor);
       const numFactor = Number(fromFactor / g);
       const denFactor = Number(toFactor / g);
-      const num = toDouble(val, false);
+      const num = toDouble(val, true);
       if (!num.ok) return { terminal: err(num.code, num.message) };
       const res = (num.value * numFactor) / denFactor;
       if (!Number.isFinite(res)) {
@@ -745,9 +749,6 @@ function applySingleTransform(
           }
         }
         case "float": {
-          if (val.kind === "bool") {
-            return { next: { kind: "float", value: val.value ? 1.0 : 0.0 } };
-          }
           const num = toDouble(val, true);
           if (!num.ok) {
             return {

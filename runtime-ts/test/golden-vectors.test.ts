@@ -47,10 +47,10 @@ interface VectorManifest {
 
 const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf8")) as VectorManifest;
 
-describe(`PR #5 golden conformance vector suites (${manifest.total_vectors} vectors across 7 suites)`, () => {
+describe(`PR #5 golden conformance vector suites (${manifest.total_vectors} vectors across ${manifest.suites.length} suites)`, () => {
   it("loads manifest with exact suite and SQL support counts", () => {
     expect(manifest.schema_version).toBe(1);
-    expect(manifest.suites).toHaveLength(7);
+    expect(manifest.suites).toHaveLength(8);
     expect(manifest.total_vectors).toBeGreaterThanOrEqual(482);
     expect(manifest.sql_supported_count + manifest.sql_refused_count).toBe(
       manifest.total_vectors,
@@ -123,7 +123,7 @@ describe(`PR #5 golden conformance vector suites (${manifest.total_vectors} vect
     expect(failures).toEqual([]);
   });
 
-  it("executes compiled CLI end-to-end against all 7 golden vector suites", () => {
+  it("executes compiled CLI end-to-end against all 8 golden vector suites", () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bind-runtime-ts-goldens-"));
     try {
       const suitePaths = manifest.suites.map((s) => path.join(VECTORS_DIR, s.file));
@@ -155,7 +155,7 @@ describe(`PR #5 golden conformance vector suites (${manifest.total_vectors} vect
         expect(lines).toHaveLength(entry.count);
       }
 
-      // Verify all 7 suites together in a single CLI invocation
+      // Verify all 8 suites together in a single CLI invocation
       const allOut = path.join(tmpDir, `all-${manifest.total_vectors}.ndjson`);
       execFileSync(
         process.execPath,

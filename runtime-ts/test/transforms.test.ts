@@ -168,6 +168,33 @@ describe("declarative transforms (all 9 ops) and typed conversion", () => {
     ).toMatchObject({ status: "error", code: "INVALID_UNIT_CONVERSION" });
   });
 
+  it("unit explicitly converts structured numeric strings on all ratio paths", () => {
+    for (const source of [{ path: "v" }, { arg: 0 }]) {
+      const operations = [
+        [{ op: "unit", from: "ms", to: "ms" }, -50],
+        [{ op: "unit", from: "s", to: "ms" }, -50000],
+        [{ op: "unit", from: "ms", to: "s" }, -50 / 1000],
+        [{ op: "unit", from: "KiB", to: "KB" }, (-50 * 128) / 125],
+      ] as const;
+      for (const [op, expected] of operations) {
+        const converted = field({ from: source, type: "float", transforms: [op] });
+        expect(evaluateFieldValue("-.5E+2", converted, {})).toEqual({
+          status: "ok", value: expected,
+        });
+        for (const raw of [".", "19.", ".5e+", " .5", "0x10", "", true, [4]]) {
+          expect(evaluateFieldValue(raw, converted, {})).toMatchObject({ status: "error" });
+        }
+      }
+      expect(evaluateFieldValue(".5", field({
+        from: source, type: "int", transforms: [{ op: "unit", from: "s", to: "ms" }],
+      }), {})).toEqual({ status: "ok", value: 500, int64: 500n });
+      for (const type of ["float", "int"] as const) {
+        expect(evaluateFieldValue("4", field({ from: source, type }), {}))
+          .toMatchObject({ status: "error" });
+      }
+    }
+  });
+
   it("parse_time handles all 10 formats into exact integer milliseconds", () => {
     expect(parseTimeValue("2026-11-26T14:00:00Z", "iso8601")).toBe(1795701600000n);
     expect(parseTimeValue("2026-11-26T16:00:00+02:00", "rfc3339")).toBe(1795701600000n);
@@ -186,6 +213,31 @@ describe("declarative transforms (all 9 ops) and typed conversion", () => {
     expect(parseTimeValue("1795701600123999999", "unix_ns")).toBe(1795701600123n);
     // Strict rfc3339 rejects missing timezone
     expect(parseTimeValue("2026-11-26T14:00:00", "rfc3339")).toBe(null);
+  });
+
+  it("unix_s accepts exact leading-dot seconds without widening malformed or out-of-range values", () => {
+    for (const [raw, expected] of [
+      [".5", 500n],
+      ["-.0009", 0n],
+      ["+.5e-2", 5n],
+      ["-.00199999999999999999", -1n],
+      ["-.5E+000000002", -50000n],
+      ["-0.00199999999999999999", -1n],
+      [".9223372036854775807e16", 9223372036854775807n],
+      ["-.9223372036854775808e16", -9223372036854775808n],
+      [".0e99999999999999999999", 0n],
+    ] as const) {
+      expect(parseTimeValue(raw, "unix_s")).toBe(expected);
+    }
+    for (const raw of [
+      ".", "+.", "19.", "19.e2", ".e2", ".5e+", "e2", "-", " .5", ".5 ",
+      ".9223372036854775808e16", "-.9223372036854775809e16",
+    ]) {
+      expect(parseTimeValue(raw, "unix_s")).toBeNull();
+    }
+    for (const format of ["unix_ms", "unix_us", "unix_ns"] as const) {
+      expect(parseTimeValue(".5", format)).toBeNull();
+    }
   });
 
   it("cast, lower, enum_map, mask, drop, and fail-closed hash work as specified", () => {
