@@ -5360,6 +5360,387 @@
       "expected": {
         "matched": false
       }
+    },
+    {
+      "id": "vec_adj_ip_hex_invalid_v6",
+      "description": "Adjacent ip and hex holes respect maximal IPv6 and dotted-quad IPv4 boundaries: 2001:db8::100ff (fuzz_000240_scalar_boundaries)",
+      "tags": [
+        "adjacent_holes",
+        "hole:ip",
+        "hole:hex",
+        "ambiguity:scanner_hole_boundary",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_07ADJIPHEX",
+        "event": "test.adjacent",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "hole": "ip",
+              "class": "ip"
+            },
+            {
+              "hole": "hex",
+              "class": "hex"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_07ADJIP01",
+            "name": "ip",
+            "from": {
+              "hole": "ip"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          },
+          {
+            "id": "fld_07ADJIP02",
+            "name": "hex",
+            "from": {
+              "hole": "hex"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "line": "192.0.2.1ff",
+            "expect": {
+              "ip": "192.0.2.1",
+              "hex": "ff"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "2001:db8::100ff"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_adj_ip_hex_embedded_v4_trailing_hex",
+      "description": "Adjacent ip and hex holes respect maximal IPv6 and dotted-quad IPv4 boundaries: ::ffff:192.0.2.1abc (fuzz_000240_scalar_boundaries)",
+      "tags": [
+        "adjacent_holes",
+        "hole:ip",
+        "hole:hex",
+        "ambiguity:scanner_hole_boundary",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_07ADJIPHEX",
+        "event": "test.adjacent",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "hole": "ip",
+              "class": "ip"
+            },
+            {
+              "hole": "hex",
+              "class": "hex"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_07ADJIP01",
+            "name": "ip",
+            "from": {
+              "hole": "ip"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          },
+          {
+            "id": "fld_07ADJIP02",
+            "name": "hex",
+            "from": {
+              "hole": "hex"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "line": "192.0.2.1ff",
+            "expect": {
+              "ip": "192.0.2.1",
+              "hex": "ff"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "::ffff:192.0.2.1abc"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_adj_ip_hex_valid_v4",
+      "description": "Adjacent ip and hex holes respect maximal IPv6 and dotted-quad IPv4 boundaries: 192.0.2.1ff (fuzz_000240_scalar_boundaries)",
+      "tags": [
+        "adjacent_holes",
+        "hole:ip",
+        "hole:hex",
+        "ambiguity:scanner_hole_boundary",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_07ADJIPHEX",
+        "event": "test.adjacent",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "hole": "ip",
+              "class": "ip"
+            },
+            {
+              "hole": "hex",
+              "class": "hex"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_07ADJIP01",
+            "name": "ip",
+            "from": {
+              "hole": "ip"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          },
+          {
+            "id": "fld_07ADJIP02",
+            "name": "hex",
+            "from": {
+              "hole": "hex"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "line": "192.0.2.1ff",
+            "expect": {
+              "ip": "192.0.2.1",
+              "hex": "ff"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "192.0.2.1ff"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "ip": {
+            "status": "ok",
+            "type": "string",
+            "value": "192.0.2.1"
+          },
+          "hex": {
+            "status": "ok",
+            "type": "string",
+            "value": "ff"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_adj_ip_hex_valid_v6_no_hex_left",
+      "description": "Adjacent ip and hex holes respect maximal IPv6 and dotted-quad IPv4 boundaries: 2001:db8::100f (fuzz_000240_scalar_boundaries)",
+      "tags": [
+        "adjacent_holes",
+        "hole:ip",
+        "hole:hex",
+        "ambiguity:scanner_hole_boundary",
+        "no_match",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_07ADJIPHEX",
+        "event": "test.adjacent",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "hole": "ip",
+              "class": "ip"
+            },
+            {
+              "hole": "hex",
+              "class": "hex"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_07ADJIP01",
+            "name": "ip",
+            "from": {
+              "hole": "ip"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          },
+          {
+            "id": "fld_07ADJIP02",
+            "name": "hex",
+            "from": {
+              "hole": "hex"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "line": "192.0.2.1ff",
+            "expect": {
+              "ip": "192.0.2.1",
+              "hex": "ff"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "2001:db8::100f"
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_ip_v6_before_hex_literal",
+      "description": "A following literal bounds the IPv6 candidate before hex characters; unlike adjacent holes, this explicit split is valid",
+      "tags": [
+        "hole:ip",
+        "ip:v6",
+        "boundary:following_literal",
+        "ambiguity:scanner_hole_boundary",
+        "match:text"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_07IPHEXLIT",
+        "event": "test.adjacent",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "text",
+          "segments": [
+            {
+              "hole": "ip",
+              "class": "ip"
+            },
+            {
+              "lit": "00ff"
+            }
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_07ADJIP03",
+            "name": "ip",
+            "from": {
+              "hole": "ip"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "line": "2001:db8::100ff",
+            "expect": {
+              "ip": "2001:db8::1"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "text",
+        "line": "2001:db8::100ff"
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "ip": {
+            "status": "ok",
+            "type": "string",
+            "value": "2001:db8::1"
+          }
+        }
+      }
     }
   ]
 }

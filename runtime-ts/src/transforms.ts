@@ -1092,7 +1092,16 @@ export function evaluateFieldValue(
               : `Cannot parse "${rawValue}" as Int64`,
           );
         }
-        current = { kind: "int", value: parsed.value };
+        // Keep the lexeme for a leading enum lookup and for signed zero
+        // entering binary64 directly. The Int64 check above still applies;
+        // an explicit cast(int) instead normalizes zero through BigInt.
+        const preserveLexeme = firstOp?.op === "enum_map" ||
+          (parsed.value === 0n && rawValue.startsWith("-") &&
+            ((firstOp === undefined && field.type === "float") ||
+              firstOp?.op === "scale" || firstOp?.op === "unit"));
+        current = preserveLexeme
+          ? { kind: "text", value: rawValue }
+          : { kind: "int", value: parsed.value };
       } else if (
         holeClass === "float" &&
         field.type !== "string" &&

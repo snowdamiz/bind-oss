@@ -8,8 +8,8 @@
     },
     "reference_ts_ms": 1795701600000
   },
-  "total_vectors": 747,
-  "sql_supported_count": 719,
+  "total_vectors": 761,
+  "sql_supported_count": 733,
   "sql_refused_count": 28,
   "suites": [
     {
@@ -43,10 +43,10 @@
       "suite": "04-transforms-core",
       "file": "suites/04-transforms-core.json",
       "description": "Golden conformance vectors covering cast, scale (IEEE-754 single-op bit patterns), unit (all time and byte units), parse_time (all 10 formats including exact decimal unix_s), lower (locale-independent UTF-8), and enum_map transforms.",
-      "count": 192,
-      "sql_supported_count": 192,
+      "count": 201,
+      "sql_supported_count": 201,
       "sql_refused_count": 0,
-      "sha256": "9a817a875d28e96697539a648b3a34ba5d1ee18f3fe44f56ae8c4e0d89a8ce40"
+      "sha256": "7807213b5bda90d8ed1f9d4ffc84345f1b8505df8d1dab96a1651786bf9b6aa2"
     },
     {
       "suite": "05-transforms-privacy-and-redaction",
@@ -70,10 +70,10 @@
       "suite": "07-boundaries-unicode-adjacent-large",
       "file": "suites/07-boundaries-unicode-adjacent-large.json",
       "description": "Golden conformance vectors covering canonical order.paid example, adjacent holes, UTF-8 non-ASCII cases (U+00A0, U+3000, combining marks, emoji), 64 KiB boundary records, and multi-field isolation.",
-      "count": 57,
-      "sql_supported_count": 54,
+      "count": 62,
+      "sql_supported_count": 59,
       "sql_refused_count": 3,
-      "sha256": "a739037cc89029e6e5d089612361717765460a4578a4afac7ef38448be8fc3b9"
+      "sha256": "a8446bfe090f51549fc15bd5217215134ad19351ce052e4caaedc897c54a71fa"
     },
     {
       "suite": "08-structured-int64",

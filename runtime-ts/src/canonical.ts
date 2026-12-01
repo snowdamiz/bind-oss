@@ -237,6 +237,7 @@ export function mapErrorCodeToVectorCode(code: FieldErrorCode): VectorParseError
     case "INVALID_JSON":
       return "invalid_json";
     case "EXPECTED_STRING":
+    case "MISSING_HASH_KEY":
     case "INVALID_NUMBER":
     case "TYPE_MISMATCH_STRING":
     case "TYPE_MISMATCH_INT":

@@ -717,7 +717,17 @@ export function scanHole(
       break;
     case "ip": {
       const scannedIp = scanIp(bytes, start, scanEnd);
-      matchEnd = scannedIp !== null ? scannedIp.end : -1;
+      if (scannedIp !== null) {
+        // A contiguous IPv6 candidate must be valid in its entirety. Do not
+        // split a malformed group (e.g. 2001:db8::100ff) into a valid IPv6
+        // prefix and another hole. Respect the following literal's bound,
+        // and retain IPv4's separately defined dotted-quad boundary.
+        const next = bytes[scannedIp.end];
+        if (scannedIp.version === 4 || scannedIp.end === scanEnd ||
+          (next !== undefined && !isAsciiHex(next) && next !== 0x3a && next !== 0x2e)) {
+          matchEnd = scannedIp.end;
+        }
+      }
       break;
     }
     case "time": {
