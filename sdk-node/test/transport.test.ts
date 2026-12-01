@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { afterEach, beforeEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "vitest";
 import {
   createTransport,
+  defaultSleep,
   flush,
   getClient,
   init,
@@ -427,7 +428,7 @@ describe("BatchTransport against deterministic fake ingest server", () => {
     assert.equal(transport.getStats().pendingDropped, 0);
   });
 
-  it("automatically splits at the default 256 KiB encoded ceiling", async () => {
+  it("automatically splits at the default 256 KiB encoded ceiling", { timeout: 10_000 }, async () => {
     const maxBytes = 256 * 1024;
     const transport = createTransport({
       key: "bk_default_size",
@@ -473,7 +474,7 @@ describe("BatchTransport against deterministic fake ingest server", () => {
     assert.equal(server.requests[0]!.envelope.records[0]?.body, "timer-log");
   });
 
-  it("flushes a small batch on the default five-second timer", async () => {
+  it("flushes a small batch on the default five-second timer", { timeout: 15_000 }, async () => {
     const transport = createTransport({
       key: "bk_default_timer",
       endpoint: server.url,
@@ -665,6 +666,35 @@ describe("BatchTransport against deterministic fake ingest server", () => {
     assert.equal(transport.getStats().totalRetries, 1);
   });
 
+  it("uses the platform timer limit when maxRetryAfterMs is zero", async () => {
+    const sleeps: number[] = [];
+    server.enqueueResponse(
+      { status: 429, headers: { "retry-after": "2147484" } },
+      { status: 200 },
+    );
+    const transport = createTransport({
+      key: "bk_zero_chunk_limit",
+      endpoint: server.url,
+      flushIntervalMs: 60_000,
+      maxRetryAfterMs: 0,
+      sleep: async (ms) => {
+        // Fail rather than spin forever if a zero chunk cannot advance the wait.
+        assert.ok(ms > 0 && ms <= 2_147_483_647);
+        sleeps.push(ms);
+      },
+    });
+    assert.equal(transport.enqueue({ ts: 1n, severity: Severity.INFO, body: "held" }), true);
+    await transport.flush();
+    await transport.shutdown();
+    assert.deepEqual(sleeps, [2_147_483_647, 353]);
+    assert.equal(server.requests.length, 2);
+    assert.deepEqual(server.requests[0]!.rawBody, server.requests[1]!.rawBody);
+    assert.equal(server.requests[0]!.envelope.batch_id, server.requests[1]!.envelope.batch_id);
+    assert.equal(transport.getStats().totalRetries, 1);
+    assert.equal(transport.getStats().totalSentRecords, 1);
+    assert.equal(transport.getStats().totalDropped, 0);
+  });
+
   it("honors the entire delay with a small configured chunk and no backoff for Retry-After zero", async () => {
     const sleeps: number[] = [];
     server.enqueueResponse(
@@ -741,6 +771,110 @@ describe("BatchTransport against deterministic fake ingest server", () => {
     assert.equal(transport.getStats().totalRetries, 0);
     assert.equal(transport.getStats().totalFailedBatches, 1);
     assert.equal(transport.getStats().pendingDropped, 0);
+  });
+
+  it("aborts a cross-batch Retry-After cooldown on shutdown and accounts for both lost batches", async () => {
+    server.enqueueResponse(
+      { status: 429, headers: { "retry-after": "600" } },
+      { status: 200 },
+    );
+    const errors: TransportError[] = [];
+    const sleeps: number[] = [];
+    let enterSleep!: () => void;
+    const entered = new Promise<void>((resolve) => { enterSleep = resolve; });
+    const transport = createTransport({
+      key: "bk_shutdown_cooldown",
+      endpoint: server.url,
+      flushIntervalMs: 60_000,
+      maxRetries: 0,
+      sleep: (ms, signal) => {
+        sleeps.push(ms);
+        enterSleep();
+        return defaultSleep(ms, signal);
+      },
+      onError: (err) => errors.push(err),
+    });
+
+    assert.equal(transport.enqueue({ ts: 1n, severity: Severity.INFO, body: "lost" }), true);
+    await transport.flush();
+    assert.equal(server.requests.length, 1);
+    assert.equal(transport.getStats().totalFailedBatches, 1);
+    assert.equal(transport.getStats().pendingDropped, 1);
+    assert.deepEqual(sleeps, []);
+
+    assert.equal(transport.enqueue({ ts: 2n, severity: Severity.INFO, body: "next" }), true);
+    const flushing = transport.flush();
+    try {
+      await Promise.race([
+        entered,
+        flushing.then(() => assert.fail("next flush bypassed Retry-After")),
+      ]);
+      assert.equal(server.requests.length, 1);
+      assert.equal(transport.getStats().queuedRecords, 0);
+      const started = performance.now();
+      await transport.shutdown(60);
+      await flushing;
+      assert.ok(performance.now() - started < 1_000, "shutdown must interrupt the cooldown");
+    } finally {
+      await transport.shutdown(0);
+      await flushing;
+    }
+
+    assert.deepEqual(sleeps, [120_000]);
+    assert.equal(server.requests.length, 1);
+    assert.deepEqual(errors.map((err) => err.code), ["retries_exhausted", "shutdown_timeout"]);
+    const stats = transport.getStats();
+    assert.equal(stats.closed, true);
+    assert.equal(stats.queuedRecords, 0);
+    assert.equal(stats.queuedBytes, 0);
+    assert.equal(stats.totalFailedBatches, 2);
+    assert.equal(stats.totalSentRecords, 0);
+    assert.equal(stats.totalSentBatches, 0);
+    assert.equal(stats.totalRetries, 0);
+    assert.equal(stats.totalDropped, 2);
+    assert.equal(stats.pendingDropped, 2);
+  });
+
+  it("does not sleep again if the Retry-After cooldown expires while the queue is idle", async () => {
+    server.enqueueResponse(
+      { status: 503, headers: { "retry-after": "1" } },
+      { status: 200 },
+    );
+    const sleeps: number[] = [];
+    const transport = createTransport({
+      key: "bk_idle_cooldown",
+      endpoint: server.url,
+      flushIntervalMs: 60_000,
+      maxRetries: 0,
+      sleep: async (ms) => { sleeps.push(ms); },
+    });
+
+    assert.equal(transport.enqueue({ ts: 1n, severity: Severity.INFO, body: "lost" }), true);
+    await transport.flush();
+    assert.equal(server.requests.length, 1);
+    assert.equal(transport.getStats().queuedRecords, 0);
+    assert.equal(transport.getStats().pendingDropped, 1);
+    assert.deepEqual(sleeps, []);
+
+    // The cooldown uses monotonic time, so let it expire without a queued batch.
+    await new Promise<void>((resolve) => setTimeout(resolve, 1_100));
+    assert.equal(server.requests.length, 1);
+    assert.equal(transport.enqueue({ ts: 2n, severity: Severity.INFO, body: "after-idle" }), true);
+    await transport.flush();
+    await transport.shutdown();
+
+    assert.deepEqual(sleeps, []);
+    assert.equal(server.requests.length, 2);
+    assert.notEqual(server.requests[0]!.envelope.batch_id, server.requests[1]!.envelope.batch_id);
+    assert.equal(server.requests[1]!.envelope.records[0]?.body, "after-idle");
+    assert.equal(server.requests[1]!.envelope.dropped, 1);
+    const stats = transport.getStats();
+    assert.equal(stats.totalFailedBatches, 1);
+    assert.equal(stats.totalSentRecords, 1);
+    assert.equal(stats.totalSentBatches, 1);
+    assert.equal(stats.totalRetries, 0);
+    assert.equal(stats.totalDropped, 1);
+    assert.equal(stats.pendingDropped, 0);
   });
 
   it("does not retry 200 partial_success or non-retryable 4xx/500 statuses", async () => {

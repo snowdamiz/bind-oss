@@ -35,8 +35,9 @@ npm run build
 npm test
 ```
 
-These regression tests use the existing TypeScript compilation and built-in
-`node:test` runner, including the scripted local HTTP fake gateway. Bind's
-section 17 calls for Vitest; migrating the runner and updating the dependency
-lock with an actual install remain follow-up work, not part of these transport
-fixes.
+The regression tests run with Vitest 4.1.12, using the TypeScript-compiled test
+suites and the scripted local HTTP fake gateway. `npm test` builds both module
+formats, compiles the tests with TypeScript, runs Vitest once, and checks the
+ESM and CommonJS exports. Vitest is a development-only dependency; the SDK
+still has zero runtime dependencies. The pinned runner supports the Node 20
+and 22 versions in the qualification matrix.
