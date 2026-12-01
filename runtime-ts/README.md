@@ -15,10 +15,13 @@ Dependency-free, hand-written TypeScript parser runtime for Bind `ParserSpec` ar
 - **Installed runtime consumers**: Built artifacts (`dist/`), root export (`@bind/runtime-ts`), runner subpath (`@bind/runtime-ts/runner`), and CLI (`bind-runtime-ts-runner`) have zero runtime dependencies and support **Node.js `>=20.0.0`** (`engines.node`). `prepack` runs `npm run build` so `npm pack` always ships compiled `dist/` files.
 - **Development & test suite**: Running `npm ci` / `npm test` installs `vitest@5.1.2`, whose engine requirement is **Node.js `^22.12.0 || ^24.0.0 || >=26.0.0`** (with transitive `vite`/`rolldown` requiring `^20.19.0 || >=22.12.0`). Installing devDependencies with `--engine-strict` fails on Node 20.0; use Node 22.12+ (or 24+) for local development and running Vitest.
 
-## Vector timestamp precision note
+## Numeric-domain and vector timestamp precision notes
 
 - `toVectorFieldResult` returns a JS `number` for safe integer timestamps (`±(2^53 - 1)`) and preserves exact `bigint` for non-safe Int64 millisecond values; `formatVectorResults` / `stringifyVectorJson` serialize `bigint` timestamps as exact unquoted RFC 8259 JSON integers (Node 20 compatible, no `JSON.rawJSON`), and `parseFixturePayload` + `compareVectorResults` preserve exact Int64 equality under `--check`.
 - External JS consumers parsing `vector` / `vector-ndjson` output with plain `JSON.parse()` will still round JSON integers outside `±(2^53 - 1)` to IEEE-754 doubles; use `--format ndjson` (canonical decimal string timestamps) or a BigInt-capable JSON parser when consuming non-safe Int64 timestamps across runtimes.
+- Explicit numeric `cast` to `int` requires a finite, integral value within signed Int64. Fractional numbers (including intermediate results of `scale` or `unit`) yield `cast_failed`, not truncation. Conversion from a JS number is exact for its represented binary64 value, not necessarily for the original JSON number lexeme.
+- **Remaining cross-runtime domain gaps:** this runtime currently requires nonzero **safe** integer `scale` factors (`±(2^53 - 1)`), whereas the spec schema describes nonzero integers without a safe-integer bound, the spec reference evaluates the factor as a JS number without that additional check, and Mesh accepts Int64 factors. For example, a multiplier of `9007199254740992` is rejected here even though it is exactly representable in binary64. The allowed factor domain and diagnostic for unsupported factors need a shared contract before widening or narrowing it.
+- Exact timestamp results from decimal strings or BigInt inputs can span the full signed Int64 millisecond range here; the spec reference currently requires safe integer millisecond results. For instance, `parse_time(unix_ms)` on `"9007199254740993"` produces an exact timestamp here but is outside the reference's accepted range. Furthermore, ordinary numeric **input** values in JSON/NDJSON fixtures are still read through `JSON.parse()`: only timestamp **expectations** receive lossless lexeme handling. A numeric input literal of `9007199254740993` rounds to `9007199254740992` before evaluation. Pass exact Unix values as decimal strings with the appropriate `parse_time` transform, or BigInt values to the direct runtime API, when precision beyond the JS safe range matters. The shared input/result domain and representation require cross-runtime agreement; these behaviors are unchanged.
 
 ## Usage
 
@@ -39,9 +42,37 @@ const canonical = toCanonicalResult("case-1", result);
 const vectorResult = toVectorResult(result);
 ```
 
+For an object-matching spec, pass the **actual object record** directly to
+`compileParser(spec).parse(record)` or `parseRecord(spec, record)`. All keys,
+including `kind` and `object`, are data:
+
+```ts
+const objectResult = parseRecord(objectSpec, {
+  kind: "object",
+  object: { id: "record-42" },
+});
+```
+
+This matches the record above, not its nested `object` property. Previously the
+evaluator guessed whether the record was an envelope based on the required
+shape; it could silently unwrap valid records. Direct calls that previously
+passed a fixture wrapper such as `{ kind: "object", object: payload }` or
+`{ object: payload }` should now pass `payload` itself. Existing direct text
+and args input forms (strings / `{ line }`, argument arrays / `{ args, strings? }`,
+including their discriminated equivalents) remain supported.
+
 ## Cross-runtime conformance fixture runner
 
 The CLI reads `spec/vectors/suites/*.json` conformance suites (matching `spec/vectors/vector.schema.json`), JSON/NDJSON vector suites, or standalone `ParserSpec` JSON files, and emits either canonical results or exact conformance vector results:
+
+`runVectorCases` and the CLI decode discriminated `VectorInput` envelopes at
+the fixture boundary, independent of the matcher's required shape, and reject
+a fixture kind that does not match the spec. The legacy fixture shorthand
+`{ object: payload }` and standalone `spec.tests[].object` remain supported.
+Only the outer envelope is removed; nested records are never reinterpreted.
+When passing an envelope-shaped record to the runner, put it inside an
+explicit `{ kind: "object", object: record }` envelope to distinguish the
+record from the fixture encoding.
 
 ```bash
 npm run build

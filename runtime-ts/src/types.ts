@@ -311,7 +311,13 @@ export interface ArgsInput {
   readonly args: readonly unknown[];
 }
 
+/**
+ * Input to the parser. For an object match, any record is matched as-is, without
+ * interpreting property names (including "kind" and "object") as wrappers.
+ * VectorInput describes the separate conformance-fixture wire format.
+ */
 export type RecordInput =
+  | Readonly<Record<string, unknown>>
   | VectorInput
   | string
   | { readonly line: string }

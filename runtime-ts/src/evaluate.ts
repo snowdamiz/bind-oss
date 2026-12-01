@@ -15,7 +15,6 @@ import type {
   ParseResult,
   RecordInput,
   RuntimeOptions,
-  VectorInput,
 } from "./types.js";
 import {
   compileArgsMatch,
@@ -48,6 +47,7 @@ interface CompiledField {
 
 export interface CompiledParser {
   readonly spec: ParserSpec;
+  /** Object inputs are actual records; decode fixture envelopes at the runner boundary. */
   parse(input: RecordInput, options?: RuntimeOptions): ParseResult;
 }
 
@@ -118,34 +118,9 @@ function outcomeToExtractedField(
   }
 }
 
-function isDiscriminatedVectorEnvelope(input: unknown): input is VectorInput {
-  if (!isPlainObject(input)) {
-    return false;
-  }
-  const keys = Object.keys(input);
-  if (input["kind"] === "text" && typeof input["line"] === "string" && keys.length === 2) {
-    return true;
-  }
-  if (input["kind"] === "object" && isPlainObject(input["object"]) && keys.length === 2) {
-    return true;
-  }
-  if (
-    input["kind"] === "args" &&
-    Array.isArray(input["strings"]) &&
-    Array.isArray(input["args"]) &&
-    keys.length === 3
-  ) {
-    return true;
-  }
-  return false;
-}
-
 function extractTextInput(input: RecordInput): string | null {
   if (typeof input === "string") {
     return input;
-  }
-  if (isDiscriminatedVectorEnvelope(input)) {
-    return input.kind === "text" ? input.line : null;
   }
   if (!isPlainObject(input)) {
     return null;
@@ -157,48 +132,11 @@ function extractTextInput(input: RecordInput): string | null {
   return null;
 }
 
-function extractObjectInput(
-  input: RecordInput,
-  shapePaths: readonly (readonly string[])[],
-): Readonly<Record<string, unknown>> | null {
-  if (!isPlainObject(input)) {
-    return null;
-  }
-  const record: Readonly<Record<string, unknown>> = input;
-  if (isDiscriminatedVectorEnvelope(input)) {
-    const shapeExpectsKind = shapePaths.some((p) => p[0] === "kind");
-    if (!shapeExpectsKind) {
-      return input.kind === "object" ? input.object : null;
-    }
-  }
-  if (
-    "object" in record &&
-    isPlainObject(record["object"]) &&
-    Object.keys(record).length === 1
-  ) {
-    const inner = record["object"];
-    const shapeExpectsObjectKey = shapePaths.some((p) => p[0] === "object");
-    if (!shapeExpectsObjectKey || "object" in inner) {
-      return inner;
-    }
-  }
-  return record;
-}
-
 function extractArgsInput(
   input: RecordInput,
 ): ArgsInput | readonly unknown[] | null {
   if (Array.isArray(input)) {
     return input;
-  }
-  if (isDiscriminatedVectorEnvelope(input)) {
-    if (input.kind === "args") {
-      return {
-        strings: input.strings,
-        args: input.args,
-      };
-    }
-    return null;
   }
   if (!isPlainObject(input)) {
     return null;
@@ -386,8 +324,9 @@ export function compileParser(spec: ParserSpec): CompiledParser {
       }
 
       if (matcher.kind === "object") {
-        const obj = extractObjectInput(input, matcher.pattern.shapePaths);
-        if (obj === null) {
+        // Object records are payloads, never fixture envelopes. In particular
+        // "kind" and "object" are ordinary record keys.
+        if (!isPlainObject(input)) {
           return {
             matched: false,
             template: spec.template,
@@ -395,7 +334,7 @@ export function compileParser(spec: ParserSpec): CompiledParser {
             version: spec.version,
           };
         }
-        const m = matchCompiledObject(matcher.pattern, obj, refYear);
+        const m = matchCompiledObject(matcher.pattern, input, refYear);
         if (!m.matched) {
           return {
             matched: false,

@@ -1220,6 +1220,110 @@ export function buildSuite04() {
     })
   );
 
+  // ---- EXPLICIT NUMERIC CAST TO INT (NO TRUNCATION) ----
+  // Use actual structured numbers or a preceding cast(float), not just a
+  // decimal string passed directly to cast(int).
+  const castNumericToIntField = (id, from, transforms = [{ op: "cast", to: "int" }]) =>
+    field({ id, name: "v", from, type: "int", transforms });
+
+  const castNumericObjectSpec = objectSpec({
+    template: "tpl_04CAST009",
+    event: "test.transform.cast",
+    shape: ["value"],
+    fields: [castNumericToIntField("fld_04CAST0009", { path: "value" })],
+    sampleObject: { value: 12 },
+    sampleExpect: { v: 12 },
+  });
+  const castNumericArgsSpec = argsSpec({
+    template: "tpl_04CAST010",
+    event: "test.transform.cast",
+    strings: ["v=", ""],
+    fields: [castNumericToIntField("fld_04CAST0010", { arg: 0 })],
+    sampleArgs: [-12],
+    sampleExpect: { v: -12 },
+  });
+  const castFloatThenIntSpec = textSpec({
+    template: "tpl_04CAST011",
+    event: "test.transform.cast",
+    segments: [{ lit: "v=" }, { hole: "v", class: "float" }],
+    fields: [
+      castNumericToIntField("fld_04CAST0011", { hole: "v" }, [
+        { op: "cast", to: "float" },
+        { op: "cast", to: "int" },
+      ]),
+    ],
+    sampleLine: "v=12.0",
+    sampleExpect: { v: 12 },
+  });
+
+  for (const [source, spec, input, sourceTags] of [
+    ["object", castNumericObjectSpec, (n) => objectInput({ value: n }), []],
+    ["args", castNumericArgsSpec, (n) => argsInput(["v=", ""], [n]), []],
+    ["float_chain", castFloatThenIntSpec, (n) => textInput(`v=${n.toFixed(1)}`), ["hole:float", "transform:chain"]],
+  ]) {
+    for (const [suffix, n, result] of [
+      ["positive_fractional", 12.5, parseErr("cast_failed")],
+      ["negative_fractional", -12.5, parseErr("cast_failed")],
+      ["integral", 12, okInt("12")],
+    ]) {
+      vectors.push(vec({
+        id: `vec_tr_cast_int_numeric_${source}_${suffix}`,
+        description: `Explicit cast(int) on ${source} numeric value ${n} ${result.status === "ok" ? "preserves the exact integer" : "fails instead of truncating"}`,
+        tags: ["transform:cast", "cast:int", "type:int", "boundary:integral_cast", ...sourceTags,
+          ...(result.status === "parse_error" ? ["parse_error"] : [])],
+        spec,
+        input: input(n),
+        expected: match({ v: result }),
+      }));
+    }
+  }
+
+  // ---- AGREED NUMERIC BOUNDARIES ----
+  // These exercise the shared domain, not the unresolved choice of whether
+  // scale operands or final timestamp milliseconds may exceed JS safe integers.
+  vectors.push(
+    vec({
+      id: "vec_tr_scale_mul_max_safe_integer_operand",
+      description: "scale multiplies once by the largest positive JS safe integer, with binary64 rounding",
+      tags: ["transform:scale", "ieee754", "boundary:safe_integer"],
+      spec: scaleMulSpec(Number.MAX_SAFE_INTEGER, "0017"),
+      input: textInput("n=3"),
+      expected: match({ v: okFloatHex("4357ffffffffffff") }),
+    }),
+    vec({
+      id: "vec_tr_scale_div_min_safe_integer_operand",
+      description: "scale divides once by the most negative JS safe integer",
+      tags: ["transform:scale", "ieee754", "boundary:safe_integer", "boundary:negative"],
+      spec: scaleDivSpec(Number.MIN_SAFE_INTEGER, "0018"),
+      input: textInput("n=1"),
+      expected: match({ v: okFloatHex("bca0000000000001") }),
+    }),
+    vec({
+      id: "vec_tr_parse_time_unix_ns_max_int64",
+      description: "parse_time(unix_ns) accepts the maximum Int64 input and truncates to integer milliseconds",
+      tags: ["transform:parse_time", "parse_time:unix_ns", "type:timestamp", "boundary:int64"],
+      spec: ptSpec("unix_ns", "0027", "1000000", 1),
+      input: textInput("ts=9223372036854775807"),
+      expected: match({ ts: okTs(9223372036854) }),
+    }),
+    vec({
+      id: "vec_tr_parse_time_unix_ns_int64_overflow",
+      description: "parse_time(unix_ns) rejects an input above Int64 even though division would give safe milliseconds",
+      tags: ["transform:parse_time", "parse_time:unix_ns", "type:timestamp", "boundary:int64_overflow", "parse_error"],
+      spec: ptSpec("unix_ns", "0027", "1000000", 1),
+      input: textInput("ts=9223372036854775808"),
+      expected: match({ ts: parseErr("invalid_time") }),
+    }),
+    vec({
+      id: "vec_tr_parse_time_unix_ns_int64_underflow",
+      description: "parse_time(unix_ns) rejects an input below Int64 even though division would give safe milliseconds",
+      tags: ["transform:parse_time", "parse_time:unix_ns", "type:timestamp", "boundary:int64_overflow", "parse_error"],
+      spec: ptSpec("unix_ns", "0027", "1000000", 1),
+      input: textInput("ts=-9223372036854775809"),
+      expected: match({ ts: parseErr("invalid_time") }),
+    })
+  );
+
   return {
     suite: "04-transforms-core",
     description: "Golden conformance vectors covering cast, scale (IEEE-754 single-op bit patterns), unit (all time and byte units), parse_time (all 10 formats including exact decimal unix_s), lower (locale-independent UTF-8), and enum_map transforms.",

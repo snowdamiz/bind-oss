@@ -4,9 +4,11 @@ import { describe, expect, it } from "vitest";
 import {
   checkFieldExpectations,
   computeHostedPseudonymTag,
+  compileParser,
   parseFixturePayload,
   parseRecord,
   runVectorCases,
+  toVectorResult,
   type ParserSpec,
 } from "../src/index.js";
 
@@ -61,12 +63,10 @@ describe("match kinds (text, object, args) and predecessor spec/fixtures/valid",
     };
 
     const res = parseRecord(spec, {
-      object: {
-        pid: 1234, // extra key allowed
-        error: { code: "card_declined", message: "insufficient funds" },
-        retryable: false,
-        meta: { gateway: "stripe" },
-      },
+      pid: 1234, // extra key allowed
+      error: { code: "card_declined", message: "insufficient funds" },
+      retryable: false,
+      meta: { gateway: "stripe" },
     });
     expect(
       checkFieldExpectations(spec, res, {
@@ -78,7 +78,7 @@ describe("match kinds (text, object, args) and predecessor spec/fixtures/valid",
     ).toEqual([]);
 
     // Missing required shape key -> no match
-    expect(parseRecord(spec, { object: { error: { code: "x" }, retryable: false, meta: {} } }).matched).toBe(false);
+    expect(parseRecord(spec, { error: { code: "x" }, retryable: false, meta: {} }).matched).toBe(false);
 
     // Prototype keys (toString, constructor) must not satisfy required shape
     const protoSpec: ParserSpec = {
@@ -86,7 +86,7 @@ describe("match kinds (text, object, args) and predecessor spec/fixtures/valid",
       match: { kind: "object", shape: ["toString"] },
       fields: [],
     };
-    expect(parseRecord(protoSpec, { object: {} }).matched).toBe(false);
+    expect(parseRecord(protoSpec, {}).matched).toBe(false);
 
     // Raw object whose sole top-level key is literally named "object"
     const objKeySpec: ParserSpec = {
@@ -101,6 +101,107 @@ describe("match kinds (text, object, args) and predecessor spec/fixtures/valid",
     if (objKeyRes.matched) {
       expect(objKeyRes.fields["obj_id"]!.value).toBe("obj_42");
     }
+  });
+
+  it("matches real object records without interpreting kind or object as fixture wrappers", () => {
+    const spec: ParserSpec = {
+      spec_version: 1,
+      template: "tpl_01OBJECTINPUT",
+      event: "review.object_input",
+      version: 1,
+      status: "active",
+      origin: "agent",
+      source: { kind: "mined" },
+      match: { kind: "object", shape: ["object.id"] },
+      fields: [
+        { id: "f1", name: "id", from: { path: "object.id" }, type: "string", semantic: "unknown" },
+        { id: "f2", name: "kind", from: { path: "kind" }, type: "string", semantic: "unknown" },
+      ],
+      tests: [],
+    };
+    const parser = compileParser(spec);
+    const records = [
+      { kind: "object", object: { id: "outer", object: { id: "inner" } } },
+      { object: { id: "outer", object: { id: "inner" } } },
+    ] as const;
+
+    for (const record of records) {
+      const expected = {
+        matched: true,
+        fields: {
+          id: { status: "ok", type: "string", value: "outer" },
+          kind: "kind" in record
+            ? { status: "ok", type: "string", value: "object" }
+            : { status: "missing" },
+        },
+      };
+      expect(toVectorResult(parser.parse(record))).toEqual(expected);
+      expect(toVectorResult(parseRecord(spec, record))).toEqual(expected);
+
+      // Both wire-fixture forms must remove exactly the outer envelope.
+      const cases = [
+        { id: "tagged", spec, input: { kind: "object", object: record } },
+        { id: "legacy", spec, input: { object: record } },
+      ];
+      const report = runVectorCases(parseFixturePayload(JSON.stringify(cases)));
+      expect(report.vectorResults.map((entry) => entry.result)).toEqual([expected, expected]);
+    }
+
+    // An inner key must never satisfy an outer required shape.
+    const innerSpec: ParserSpec = { ...spec, match: { kind: "object", shape: ["id"] }, fields: [] };
+    expect(parseRecord(innerSpec, { object: { id: "inner" } }).matched).toBe(false);
+    expect(parseRecord(innerSpec, { kind: "object", object: { id: "inner" } }).matched).toBe(false);
+
+    // Discriminants belonging to other fixture kinds are also ordinary record keys.
+    const kindSpec: ParserSpec = {
+      ...spec,
+      match: { kind: "object", shape: ["kind"] },
+      fields: [spec.fields[1]!],
+    };
+    for (const record of [
+      { kind: "text", line: "literal record" },
+      { kind: "args", strings: [""], args: [] },
+      { kind: "object", object: { id: "inner" } },
+    ] as const) {
+      expect(checkFieldExpectations(kindSpec, parseRecord(kindSpec, record), { kind: record.kind })).toEqual([]);
+    }
+
+    // Shape requirements need not mention the discriminant to match the record.
+    const lineRecordSpec: ParserSpec = {
+      ...kindSpec,
+      match: { kind: "object", shape: ["line"] },
+    };
+    const argsRecordSpec: ParserSpec = {
+      ...kindSpec,
+      match: { kind: "object", shape: ["args"] },
+    };
+    expect(checkFieldExpectations(lineRecordSpec, parseRecord(lineRecordSpec, { kind: "text", line: "data" }), { kind: "text" })).toEqual([]);
+    expect(checkFieldExpectations(argsRecordSpec, parseRecord(argsRecordSpec, { kind: "args", strings: [""], args: [] }), { kind: "args" })).toEqual([]);
+
+    // The spec requires kind, but only the wrapped payload may satisfy it.
+    const wrappedCases = [
+      { id: "object", spec: kindSpec, input: { kind: "object", object: { kind: "payload" } } },
+      { id: "missing", spec: kindSpec, input: { kind: "object", object: {} } },
+      { id: "text", spec: kindSpec, input: { kind: "text", line: "literal record" } },
+      { id: "args", spec: kindSpec, input: { kind: "args", strings: [""], args: [] } },
+    ];
+    expect(runVectorCases(parseFixturePayload(JSON.stringify(wrappedCases))).vectorResults.map((entry) => entry.result)).toEqual([
+      { matched: true, fields: { kind: { status: "ok", type: "string", value: "payload" } } },
+      { matched: false },
+      { matched: false },
+      { matched: false },
+    ]);
+
+    // Standalone ParserSpec tests[] are fixture inputs as well, even when the
+    // object itself has the shape of a discriminated envelope.
+    const withTests: ParserSpec = {
+      ...spec,
+      tests: [{ object: records[0], expect: { id: "outer", kind: "object" } }],
+    };
+    const standalone = runVectorCases(parseFixturePayload(JSON.stringify(withTests)));
+    expect(standalone.total).toBe(1);
+    expect(standalone.passed).toBe(1);
+    expect(standalone.failed).toBe(0);
   });
 
   it("matches parser-spec-object-with-message (combined path + message hole extraction)", () => {
@@ -153,12 +254,10 @@ describe("match kinds (text, object, args) and predecessor spec/fixtures/valid",
     };
 
     const res = parseRecord(spec, {
-      object: {
-        msg: "request 550e8400-e29b-41d4-a716-446655440000 completed",
-        req: { method: "post", path: "/v1/orders" },
-        res: { statusCode: 201 },
-        latency_s: 0.145,
-      },
+      msg: "request 550e8400-e29b-41d4-a716-446655440000 completed",
+      req: { method: "post", path: "/v1/orders" },
+      res: { statusCode: 201 },
+      latency_s: 0.145,
     });
     expect(res.matched).toBe(true);
     if (res.matched) {
@@ -177,12 +276,10 @@ describe("match kinds (text, object, args) and predecessor spec/fixtures/valid",
     // Non-matching message subpattern rejects the object
     expect(
       parseRecord(spec, {
-        object: {
-          msg: "request NOT-A-UUID completed",
-          req: { method: "post", path: "/v1/orders" },
-          res: { statusCode: 201 },
-          latency_s: 0.145,
-        },
+        msg: "request NOT-A-UUID completed",
+        req: { method: "post", path: "/v1/orders" },
+        res: { statusCode: 201 },
+        latency_s: 0.145,
       }).matched,
     ).toBe(false);
   });

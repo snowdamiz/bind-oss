@@ -14,6 +14,8 @@ import type {
   ByteSpan,
   CanonicalResult,
   HashKeys,
+  MatchKind,
+  ParseResult,
   ParserSpec,
   RecordInput,
   RuntimeOptions,
@@ -50,6 +52,10 @@ export interface VectorCase {
   readonly tags?: readonly string[];
   readonly sql?: VectorSqlExpectation;
   readonly spec: ParserSpec;
+  /**
+   * Fixture input, including discriminated VectorInput and legacy wrappers.
+   * Wrap a raw object with envelope-shaped keys in an explicit object envelope.
+   */
   readonly input: RecordInput;
   readonly options?: RuntimeOptions;
   readonly expect?: VectorExpectation;
@@ -179,7 +185,7 @@ function extractRecordInput(raw: Readonly<Record<string, unknown>>): RecordInput
       return inp;
     }
     if (isPlainObject(inp)) {
-      return inp as RecordInput;
+      return inp;
     }
   }
   if (typeof raw["line"] === "string") {
@@ -195,6 +201,70 @@ function extractRecordInput(raw: Readonly<Record<string, unknown>>): RecordInput
     return strings !== undefined ? { strings, args: raw["args"] } : { args: raw["args"] };
   }
   throw new Error("Vector case is missing input (`input`, `line`, `object`, or `args`)");
+}
+
+/**
+ * Unwrap fixture inputs exactly once, independently of the parser's object
+ * shape. Preserve the legacy untagged { object: payload } fixture shorthand.
+ * Direct parser calls do not use this decoder.
+ */
+function parseFixtureInput(
+  parser: CompiledParser,
+  input: RecordInput,
+  options: RuntimeOptions,
+): ParseResult {
+  let kind: MatchKind | undefined;
+  let record = input;
+  if (isPlainObject(input)) {
+    const envelope: Readonly<Record<string, unknown>> = input;
+    const keys = Object.keys(envelope);
+    if (
+      keys.length === 2 &&
+      hasOwn(envelope, "kind") &&
+      envelope["kind"] === "text" &&
+      hasOwn(envelope, "line") &&
+      typeof envelope["line"] === "string"
+    ) {
+      kind = "text";
+      record = envelope["line"];
+    } else if (
+      keys.length === 2 &&
+      hasOwn(envelope, "kind") &&
+      envelope["kind"] === "object" &&
+      hasOwn(envelope, "object") &&
+      isPlainObject(envelope["object"])
+    ) {
+      kind = "object";
+      record = envelope["object"];
+    } else if (
+      keys.length === 3 &&
+      hasOwn(envelope, "kind") &&
+      envelope["kind"] === "args" &&
+      hasOwn(envelope, "strings") &&
+      Array.isArray(envelope["strings"]) &&
+      hasOwn(envelope, "args") &&
+      Array.isArray(envelope["args"])
+    ) {
+      kind = "args";
+      record = { strings: envelope["strings"] as readonly string[], args: envelope["args"] };
+    } else if (
+      keys.length === 1 &&
+      hasOwn(envelope, "object") &&
+      isPlainObject(envelope["object"])
+    ) {
+      kind = "object";
+      record = envelope["object"];
+    }
+  }
+  if (kind !== undefined && kind !== parser.spec.match.kind) {
+    return {
+      matched: false,
+      template: parser.spec.template,
+      event: parser.spec.event,
+      version: parser.spec.version,
+    };
+  }
+  return parser.parse(record, options);
 }
 
 function isVectorFieldResultShape(v: unknown): v is VectorFieldResult {
@@ -1026,7 +1096,7 @@ export function runVectorCases(
     }
 
     const opts = mergeOptions(defaultOptions, c.options);
-    const parseRes = parser.parse(c.input, opts);
+    const parseRes = parseFixtureInput(parser, c.input, opts);
     const canonical = toCanonicalResult(c.id, parseRes);
     const vecRes = toVectorResult(parseRes);
     results.push(canonical);

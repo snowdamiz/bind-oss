@@ -716,8 +716,10 @@ function applySingleTransform(
               if (!Number.isFinite(val.value)) {
                 return { terminal: err("INT64_OVERFLOW", "Non-finite number cannot cast to int") };
               }
-              const truncated = Math.trunc(val.value);
-              const big = BigInt(truncated);
+              if (!Number.isInteger(val.value)) {
+                return { terminal: err("CAST_FAILED", "Cannot cast a fractional number to int") };
+              }
+              const big = BigInt(val.value);
               if (big < INT64_MIN || big > INT64_MAX) {
                 return { terminal: err("INT64_OVERFLOW", "Number overflows Int64") };
               }

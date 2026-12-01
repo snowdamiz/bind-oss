@@ -6415,6 +6415,579 @@
           }
         }
       }
+    },
+    {
+      "id": "vec_obj_envelope_collision_kind_body_value",
+      "description": "required top-level kind path reads the object body value, not the vector discriminator",
+      "tags": [
+        "object:pure",
+        "boundary:object_envelope",
+        "match:object"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_06OBJ0010",
+        "event": "conformance.object_keys",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "object",
+          "shape": [
+            "kind"
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_06OBJ0101",
+            "name": "kind",
+            "from": {
+              "path": "kind"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "object": {
+              "kind": "audit"
+            },
+            "expect": {
+              "kind": "audit"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "object",
+        "object": {
+          "kind": "audit"
+        }
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "kind": {
+            "status": "ok",
+            "type": "string",
+            "value": "audit"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_obj_envelope_collision_kind_missing",
+      "description": "vector wrapper kind cannot satisfy a missing required kind path in the object body",
+      "tags": [
+        "object:pure",
+        "boundary:object_envelope",
+        "no_match",
+        "match:object"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_06OBJ0010",
+        "event": "conformance.object_keys",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "object",
+          "shape": [
+            "kind"
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_06OBJ0101",
+            "name": "kind",
+            "from": {
+              "path": "kind"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "object": {
+              "kind": "audit"
+            },
+            "expect": {
+              "kind": "audit"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "object",
+        "object": {
+          "id": "body"
+        }
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_obj_envelope_collision_text_lookalike",
+      "description": "object body resembling a text input envelope remains an object",
+      "tags": [
+        "object:pure",
+        "boundary:object_envelope",
+        "match:object"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_06OBJ0010",
+        "event": "conformance.object_keys",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "object",
+          "shape": [
+            "kind"
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_06OBJ0101",
+            "name": "kind",
+            "from": {
+              "path": "kind"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "object": {
+              "kind": "audit"
+            },
+            "expect": {
+              "kind": "audit"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "object",
+        "object": {
+          "kind": "text",
+          "line": "hello"
+        }
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "kind": {
+            "status": "ok",
+            "type": "string",
+            "value": "text"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_obj_envelope_collision_args_lookalike",
+      "description": "object body resembling an args input envelope remains an object",
+      "tags": [
+        "object:pure",
+        "boundary:object_envelope",
+        "match:object"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_06OBJ0010",
+        "event": "conformance.object_keys",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "object",
+          "shape": [
+            "kind"
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_06OBJ0101",
+            "name": "kind",
+            "from": {
+              "path": "kind"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "object": {
+              "kind": "audit"
+            },
+            "expect": {
+              "kind": "audit"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "object",
+        "object": {
+          "kind": "args",
+          "strings": [
+            "",
+            ""
+          ],
+          "args": [
+            42
+          ]
+        }
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "kind": {
+            "status": "ok",
+            "type": "string",
+            "value": "args"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_obj_envelope_collision_object_body_key",
+      "description": "ordinary top-level object key is preserved even when its value has another object key",
+      "tags": [
+        "object:pure",
+        "boundary:object_envelope",
+        "match:object"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_06OBJ0011",
+        "event": "conformance.object_keys",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "object",
+          "shape": [
+            "object.id"
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_06OBJ0102",
+            "name": "id",
+            "from": {
+              "path": "object.id"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "object": {
+              "object": {
+                "id": "outer",
+                "object": {
+                  "id": "inner"
+                }
+              }
+            },
+            "expect": {
+              "id": "outer"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "object",
+        "object": {
+          "object": {
+            "id": "outer",
+            "object": {
+              "id": "inner"
+            }
+          }
+        }
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "id": {
+            "status": "ok",
+            "type": "string",
+            "value": "outer"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_obj_envelope_collision_object_nested_missing",
+      "description": "nested object.id cannot satisfy a missing required object.id one level above",
+      "tags": [
+        "object:pure",
+        "boundary:object_envelope",
+        "no_match",
+        "match:object"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_06OBJ0011",
+        "event": "conformance.object_keys",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "object",
+          "shape": [
+            "object.id"
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_06OBJ0102",
+            "name": "id",
+            "from": {
+              "path": "object.id"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "object": {
+              "object": {
+                "id": "outer",
+                "object": {
+                  "id": "inner"
+                }
+              }
+            },
+            "expect": {
+              "id": "outer"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "object",
+        "object": {
+          "object": {
+            "object": {
+              "id": "inner"
+            }
+          }
+        }
+      },
+      "expected": {
+        "matched": false
+      }
+    },
+    {
+      "id": "vec_obj_envelope_collision_object_lookalike",
+      "description": "body exactly resembling an object input envelope retains its own kind and object.id paths",
+      "tags": [
+        "object:pure",
+        "boundary:object_envelope",
+        "match:object"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_06OBJ0012",
+        "event": "conformance.object_keys",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "object",
+          "shape": [
+            "kind",
+            "object.id"
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_06OBJ0103",
+            "name": "kind",
+            "from": {
+              "path": "kind"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          },
+          {
+            "id": "fld_06OBJ0104",
+            "name": "id",
+            "from": {
+              "path": "object.id"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "object": {
+              "kind": "object",
+              "object": {
+                "id": "body"
+              }
+            },
+            "expect": {
+              "kind": "object",
+              "id": "body"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "object",
+        "object": {
+          "kind": "object",
+          "object": {
+            "id": "body"
+          }
+        }
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "kind": {
+            "status": "ok",
+            "type": "string",
+            "value": "object"
+          },
+          "id": {
+            "status": "ok",
+            "type": "string",
+            "value": "body"
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_obj_envelope_collision_wrapper_false_match",
+      "description": "wrapper kind and wrapper object.id must not cause a match when both paths are absent in the body",
+      "tags": [
+        "object:pure",
+        "boundary:object_envelope",
+        "no_match",
+        "match:object"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_06OBJ0012",
+        "event": "conformance.object_keys",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "object",
+          "shape": [
+            "kind",
+            "object.id"
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_06OBJ0103",
+            "name": "kind",
+            "from": {
+              "path": "kind"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          },
+          {
+            "id": "fld_06OBJ0104",
+            "name": "id",
+            "from": {
+              "path": "object.id"
+            },
+            "type": "string",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "object": {
+              "kind": "object",
+              "object": {
+                "id": "body"
+              }
+            },
+            "expect": {
+              "kind": "object",
+              "id": "body"
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "object",
+        "object": {
+          "id": "body"
+        }
+      },
+      "expected": {
+        "matched": false
+      }
     }
   ]
 }

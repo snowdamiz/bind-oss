@@ -209,8 +209,7 @@ describe("Node 20 review regressions: lexical JSON no-spill, rest->cast(json), w
     };
     const objCastRes = toVectorResult(
       parseRecord(objCastJsonSpec, {
-        kind: "object",
-        object: { raw: `{"a":"${escapedCustom}","a":"safe"}` },
+        raw: `{"a":"${escapedCustom}","a":"safe"}`,
       }),
     );
     expect(objCastRes).toEqual({
@@ -514,7 +513,7 @@ describe("Node 20 review regressions: lexical JSON no-spill, rest->cast(json), w
     };
     const hostedOpts = { hashMode: "hosted" as const, hashKeys: { edgeKey, serverKey } };
 
-    const intHash = toVectorResult(parseRecord(hashObjSpec, { kind: "object", object: { val: 42 } }, hostedOpts));
+    const intHash = toVectorResult(parseRecord(hashObjSpec, { val: 42 }, hostedOpts));
     expect(intHash).toEqual({
       matched: true,
       fields: {
@@ -526,7 +525,7 @@ describe("Node 20 review regressions: lexical JSON no-spill, rest->cast(json), w
       },
     });
 
-    const boolHash = toVectorResult(parseRecord(hashObjSpec, { kind: "object", object: { val: true } }, hostedOpts));
+    const boolHash = toVectorResult(parseRecord(hashObjSpec, { val: true }, hostedOpts));
     expect(boolHash).toEqual({
       matched: true,
       fields: {
@@ -540,7 +539,7 @@ describe("Node 20 review regressions: lexical JSON no-spill, rest->cast(json), w
 
     for (const bad of [{ a: 1 }, [1, 2]]) {
       expect(
-        toVectorResult(parseRecord(hashObjSpec, { kind: "object", object: { val: bad } }, hostedOpts)),
+        toVectorResult(parseRecord(hashObjSpec, { val: bad }, hostedOpts)),
       ).toEqual({
         matched: true,
         fields: { val: { status: "parse_error", code: "type_mismatch" } },
@@ -634,7 +633,7 @@ describe("Node 20 review regressions: lexical JSON no-spill, rest->cast(json), w
     }
 
     const objClean = toVectorResult(
-      parseRecord(nestedObjSpec, { kind: "object", object: { data: deepClean } }, hostedOpts),
+      parseRecord(nestedObjSpec, { data: deepClean }, hostedOpts),
     );
     expect(objClean.matched).toBe(true);
     if (objClean.matched) {
@@ -643,7 +642,7 @@ describe("Node 20 review regressions: lexical JSON no-spill, rest->cast(json), w
 
     expect(
       toVectorResult(
-        parseRecord(nestedObjSpec, { kind: "object", object: { data: deepInner } }, hostedOpts),
+        parseRecord(nestedObjSpec, { data: deepInner }, hostedOpts),
       ),
     ).toEqual({
       matched: true,
@@ -682,7 +681,7 @@ describe("Node 20 review regressions: lexical JSON no-spill, rest->cast(json), w
     // Circular object inputs remain cleanly rejected (never hang or overflow)
     const circular: Record<string, unknown> = {};
     circular["self"] = circular;
-    const circRes = parseRecord(nestedObjSpec, { kind: "object", object: { data: circular } }, hostedOpts);
+    const circRes = parseRecord(nestedObjSpec, { data: circular }, hostedOpts);
     expect(circRes.matched).toBe(true);
     if (circRes.matched) {
       expect(circRes.fields["data"]?.status).toBe("error");

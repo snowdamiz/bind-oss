@@ -8,8 +8,8 @@
     },
     "reference_ts_ms": 1795701600000
   },
-  "total_vectors": 513,
-  "sql_supported_count": 485,
+  "total_vectors": 535,
+  "sql_supported_count": 507,
   "sql_refused_count": 28,
   "suites": [
     {
@@ -43,10 +43,10 @@
       "suite": "04-transforms-core",
       "file": "suites/04-transforms-core.json",
       "description": "Golden conformance vectors covering cast, scale (IEEE-754 single-op bit patterns), unit (all time and byte units), parse_time (all 10 formats including exact decimal unix_s), lower (locale-independent UTF-8), and enum_map transforms.",
-      "count": 101,
-      "sql_supported_count": 101,
+      "count": 115,
+      "sql_supported_count": 115,
       "sql_refused_count": 0,
-      "sha256": "6ec27aea0db75fad197bdce4f574c16df86200539547ccff55b22611d1690c6e"
+      "sha256": "81658501be403a59bb72390f42aac4d78394677e6b56ecb834718a4d389da5e7"
     },
     {
       "suite": "05-transforms-privacy-and-redaction",
@@ -61,10 +61,10 @@
       "suite": "06-matchers-object-and-args",
       "file": "suites/06-matchers-object-and-args.json",
       "description": "Golden conformance vectors covering object (pure, nested, optional paths, message sub-patterns, SQL-refused message json holes) and args matchers.",
-      "count": 55,
-      "sql_supported_count": 53,
+      "count": 63,
+      "sql_supported_count": 61,
       "sql_refused_count": 2,
-      "sha256": "4af9bd760718125025d016150fd03e1ad9dabcb3b5543a4cef628c2d743d7d8b"
+      "sha256": "3fb661c467c9e25e1f8de78534a864222f6a624092672cfd974b802ebcb89e05"
     },
     {
       "suite": "07-boundaries-unicode-adjacent-large",

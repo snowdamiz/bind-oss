@@ -918,6 +918,104 @@ export function buildSuite06() {
     })
   );
 
+  // ---- OBJECT BODY KEYS THAT ALSO APPEAR IN VECTOR ENVELOPES ----
+  // A suite's input envelope is distinct from its JSON body. Required paths
+  // and field bindings are always relative to input.object, never the wrapper,
+  // and the body must not be recursively unwrapped based on its own keys.
+  const objKindKeySpec = objectSpec({
+    template: "tpl_06OBJ0010",
+    event: "conformance.object_keys",
+    shape: ["kind"],
+    fields: [field({ id: "fld_06OBJ0101", name: "kind", from: { path: "kind" }, type: "string" })],
+    sampleObject: { kind: "audit" },
+    sampleExpect: { kind: "audit" },
+  });
+  const objObjectKeySpec = objectSpec({
+    template: "tpl_06OBJ0011",
+    event: "conformance.object_keys",
+    shape: ["object.id"],
+    fields: [field({ id: "fld_06OBJ0102", name: "id", from: { path: "object.id" }, type: "string" })],
+    sampleObject: { object: { id: "outer", object: { id: "inner" } } },
+    sampleExpect: { id: "outer" },
+  });
+  const objEnvelopeLookalikeSpec = objectSpec({
+    template: "tpl_06OBJ0012",
+    event: "conformance.object_keys",
+    shape: ["kind", "object.id"],
+    fields: [
+      field({ id: "fld_06OBJ0103", name: "kind", from: { path: "kind" }, type: "string" }),
+      field({ id: "fld_06OBJ0104", name: "id", from: { path: "object.id" }, type: "string" }),
+    ],
+    sampleObject: { kind: "object", object: { id: "body" } },
+    sampleExpect: { kind: "object", id: "body" },
+  });
+  vectors.push(
+    vec({
+      id: "vec_obj_envelope_collision_kind_body_value",
+      description: "required top-level kind path reads the object body value, not the vector discriminator",
+      tags: ["object:pure", "boundary:object_envelope"],
+      spec: objKindKeySpec,
+      input: objectInput({ kind: "audit" }),
+      expected: match({ kind: okStr("audit") }),
+    }),
+    vec({
+      id: "vec_obj_envelope_collision_kind_missing",
+      description: "vector wrapper kind cannot satisfy a missing required kind path in the object body",
+      tags: ["object:pure", "boundary:object_envelope", "no_match"],
+      spec: objKindKeySpec,
+      input: objectInput({ id: "body" }),
+      expected: noMatch(),
+    }),
+    vec({
+      id: "vec_obj_envelope_collision_text_lookalike",
+      description: "object body resembling a text input envelope remains an object",
+      tags: ["object:pure", "boundary:object_envelope"],
+      spec: objKindKeySpec,
+      input: objectInput({ kind: "text", line: "hello" }),
+      expected: match({ kind: okStr("text") }),
+    }),
+    vec({
+      id: "vec_obj_envelope_collision_args_lookalike",
+      description: "object body resembling an args input envelope remains an object",
+      tags: ["object:pure", "boundary:object_envelope"],
+      spec: objKindKeySpec,
+      input: objectInput({ kind: "args", strings: ["", ""], args: [42] }),
+      expected: match({ kind: okStr("args") }),
+    }),
+    vec({
+      id: "vec_obj_envelope_collision_object_body_key",
+      description: "ordinary top-level object key is preserved even when its value has another object key",
+      tags: ["object:pure", "boundary:object_envelope"],
+      spec: objObjectKeySpec,
+      input: objectInput({ object: { id: "outer", object: { id: "inner" } } }),
+      expected: match({ id: okStr("outer") }),
+    }),
+    vec({
+      id: "vec_obj_envelope_collision_object_nested_missing",
+      description: "nested object.id cannot satisfy a missing required object.id one level above",
+      tags: ["object:pure", "boundary:object_envelope", "no_match"],
+      spec: objObjectKeySpec,
+      input: objectInput({ object: { object: { id: "inner" } } }),
+      expected: noMatch(),
+    }),
+    vec({
+      id: "vec_obj_envelope_collision_object_lookalike",
+      description: "body exactly resembling an object input envelope retains its own kind and object.id paths",
+      tags: ["object:pure", "boundary:object_envelope"],
+      spec: objEnvelopeLookalikeSpec,
+      input: objectInput({ kind: "object", object: { id: "body" } }),
+      expected: match({ kind: okStr("object"), id: okStr("body") }),
+    }),
+    vec({
+      id: "vec_obj_envelope_collision_wrapper_false_match",
+      description: "wrapper kind and wrapper object.id must not cause a match when both paths are absent in the body",
+      tags: ["object:pure", "boundary:object_envelope", "no_match"],
+      spec: objEnvelopeLookalikeSpec,
+      input: objectInput({ id: "body" }),
+      expected: noMatch(),
+    })
+  );
+
   return {
     suite: "06-matchers-object-and-args",
     description: "Golden conformance vectors covering object (pure, nested, optional paths, message sub-patterns, SQL-refused message json holes) and args matchers.",

@@ -106,9 +106,9 @@ describe(`PR #5 golden conformance vector suites (${manifest.total_vectors} vect
           const t = c.spec.tests[i]!;
           const input =
             "line" in t
-              ? { kind: "text" as const, line: t.line }
+              ? t.line
               : "object" in t
-                ? { kind: "object" as const, object: t.object }
+                ? t.object
                 : { args: t.args };
           const res = parser.parse(input, c.options);
           const diffs = checkFieldExpectations(c.spec, res, t.expect);
@@ -323,7 +323,7 @@ describe("Golden vector integration regressions", () => {
           match: { kind: "object", shape: ["v"] },
           fields: [{ id: "fld_01", name: "v", from: { path: "v" }, type: "string", semantic: "email" }],
         },
-        { kind: "object", object: { v: innerToken } },
+        { v: innerToken },
         { hashKeys },
       ),
       parseRecord(
@@ -628,8 +628,7 @@ describe("Golden vector integration regressions", () => {
     };
 
     const mismatch = parseRecord(spec, {
-      kind: "object",
-      object: { i: "200", f: "1.5", b: "true", ts: "2026-11-26T14:00:00Z", j: "raw-json-string" },
+      i: "200", f: "1.5", b: "true", ts: "2026-11-26T14:00:00Z", j: "raw-json-string",
     });
     expect(mismatch.matched).toBe(true);
     if (mismatch.matched) {
@@ -646,8 +645,7 @@ describe("Golden vector integration regressions", () => {
 
     // Null structured values yield missing across all field types including json
     const nulls = parseRecord(spec, {
-      kind: "object",
-      object: { i: null, f: null, b: null, ts: null, j: null },
+      i: null, f: null, b: null, ts: null, j: null,
     });
     expect(nulls.matched).toBe(true);
     if (nulls.matched) {
@@ -656,9 +654,15 @@ describe("Golden vector integration regressions", () => {
       }
     }
 
-    // Cross-kind discriminated VectorInput must not match
-    expect(parseRecord(spec, { kind: "text", line: "i=1" }).matched).toBe(false);
-    expect(parseRecord(spec, { kind: "args", strings: [""], args: [] }).matched).toBe(false);
+    // Cross-kind discriminated fixture input must not match.
+    const crossKind = runVectorCases([
+      { id: "text", spec, input: { kind: "text", line: "i=1" } },
+      { id: "args", spec, input: { kind: "args", strings: [""], args: [] } },
+    ]);
+    expect(crossKind.vectorResults.map((entry) => entry.result)).toEqual([
+      { matched: false },
+      { matched: false },
+    ]);
   });
 
   it("preserves non-safe Int64 timestamps losslessly in vector-ndjson output and comparison", () => {
@@ -935,7 +939,7 @@ describe("Golden vector integration regressions", () => {
       tests: [],
     };
     const objRes = toVectorResult(
-      parseRecord(objSpec, { kind: "object", object: { payload: { nested: [`prefix ${customInner} suffix`] } } }),
+      parseRecord(objSpec, { payload: { nested: [`prefix ${customInner} suffix`] } }),
     );
     expect(objRes).toEqual({
       matched: true,

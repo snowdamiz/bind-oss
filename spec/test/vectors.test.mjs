@@ -232,6 +232,9 @@ describe("Negative validation checks: malformed vectors and semantic regressions
   const suite05 = JSON.parse(
     fs.readFileSync(path.join(VECTORS_DIR, "suites", "05-transforms-privacy-and-redaction.json"), "utf8")
   );
+  const suite06 = JSON.parse(
+    fs.readFileSync(path.join(VECTORS_DIR, "suites", "06-matchers-object-and-args.json"), "utf8")
+  );
   const suite07 = JSON.parse(
     fs.readFileSync(path.join(VECTORS_DIR, "suites", "07-boundaries-unicode-adjacent-large.json"), "utf8")
   );
@@ -245,6 +248,61 @@ describe("Negative validation checks: malformed vectors and semantic regressions
       vectors: [structuredClone(vector)],
     };
   }
+
+  it("rejects treating vector envelope keys as object body paths or recursively unwrapping the body", () => {
+    const cases = suite06.vectors.filter((v) => v.id.startsWith("vec_obj_envelope_collision_"));
+    assert.equal(cases.length, 8);
+    for (const v of cases) {
+      assert.deepEqual(validateVectorSuiteDocument(singleVectorSuite(suite06, v), validator), [], v.id);
+      assert.deepEqual(evaluateVector(v.spec, v.input, suite06.context), v.expected, v.id);
+    }
+
+    for (const [suffix, wrongExpected] of [
+      ["kind_body_value", { matched: true, fields: { kind: { status: "ok", type: "string", value: "object" } } }],
+      ["kind_missing", { matched: true, fields: { kind: { status: "ok", type: "string", value: "object" } } }],
+      ["object_body_key", { matched: true, fields: { id: { status: "ok", type: "string", value: "inner" } } }],
+      ["object_nested_missing", { matched: true, fields: { id: { status: "ok", type: "string", value: "inner" } } }],
+      ["object_lookalike", { matched: false }],
+      ["wrapper_false_match", { matched: true, fields: {
+        kind: { status: "ok", type: "string", value: "object" },
+        id: { status: "ok", type: "string", value: "body" },
+      } }],
+    ]) {
+      const v = cases.find((entry) => entry.id === `vec_obj_envelope_collision_${suffix}`);
+      assert.ok(v, suffix);
+      const bad = singleVectorSuite(suite06, v);
+      bad.vectors[0].expected = wrongExpected;
+      const errs = validateVectorSuiteDocument(bad, validator);
+      assert.ok(errs.some((e) => e.includes("reference evaluator mismatch")), suffix);
+    }
+
+    const kindBody = cases.find((v) => v.id === "vec_obj_envelope_collision_kind_body_value");
+    assert.ok(kindBody);
+    const badSample = singleVectorSuite(suite06, kindBody);
+    badSample.vectors[0].spec.tests[0].expect.kind = "object";
+    assert.ok(validateVectorSuiteDocument(badSample, validator).some((e) => e.includes("spec.tests[0] expectation mismatch")));
+  });
+
+  it("rejects truncating fractional numeric cast(int) inputs while allowing integral numbers", () => {
+    const cases = suite04.vectors.filter((v) => v.id.startsWith("vec_tr_cast_int_numeric_"));
+    assert.equal(cases.length, 9);
+    for (const v of cases) {
+      const valid = singleVectorSuite(suite04, v);
+      assert.deepEqual(validateVectorSuiteDocument(valid, validator), [], v.id);
+      assert.deepEqual(evaluateVector(v.spec, v.input, suite04.context), v.expected, v.id);
+
+      const bad = singleVectorSuite(suite04, v);
+      // Positive and negative fractional casts must fail at the field level,
+      // not truncate toward zero. Conversely, integral numbers must succeed.
+      bad.vectors[0].expected.fields.v = v.id.endsWith("_integral")
+        ? { status: "parse_error", code: "cast_failed" }
+        : { status: "ok", type: "int", value: v.id.endsWith("_negative_fractional") ? "-12" : "12" };
+      assert.ok(
+        validateVectorSuiteDocument(bad, validator).some((e) => e.includes("reference evaluator mismatch")),
+        v.id
+      );
+    }
+  });
 
   it("rejects float encoded as decimal number instead of 16-char IEEE-754 hex", () => {
     const floatVec = suite01.vectors.find((v) => v.id === "vec_hole_float_point_one_006");

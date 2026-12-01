@@ -97,6 +97,30 @@ describe("declarative transforms (all 9 ops) and typed conversion", () => {
     ).toMatchObject({ status: "error", code: "INVALID_TRANSFORM" });
   });
 
+  it("casts only exact integral numeric values to Int64, never truncating fractions", () => {
+    const cast = field({ type: "int", transforms: [{ op: "cast", to: "int" }] });
+    const scaledCast = field({
+      type: "int",
+      transforms: [{ op: "scale", div: 2 }, { op: "cast", to: "int" }],
+    });
+    for (const value of [0.5, -0.5, 1.5, -1.5]) {
+      // Structured numeric values enter the pipeline as kind "number".
+      expect(evaluateFieldValue(value, cast, {})).toMatchObject({ status: "error", code: "CAST_FAILED" });
+    }
+    for (const value of [1, -1, 3, -3]) {
+      // The scale transform produces kind "float"; the same exactness rule applies.
+      expect(evaluateFieldValue(value, scaledCast, {})).toMatchObject({ status: "error", code: "CAST_FAILED" });
+    }
+    expect(evaluateFieldValue("1.5", cast, {})).toMatchObject({ status: "error", code: "CAST_FAILED" });
+    expect(evaluateFieldValue(3, cast, {})).toEqual({ status: "ok", value: 3, int64: 3n });
+    expect(evaluateFieldValue(-4, scaledCast, {})).toEqual({ status: "ok", value: -2, int64: -2n });
+    expect(evaluateFieldValue(true, cast, {})).toEqual({ status: "ok", value: 1, int64: 1n });
+    expect(evaluateFieldValue(2 ** 63, cast, {})).toMatchObject({ status: "error", code: "INT64_OVERFLOW" });
+    expect(evaluateFieldValue(-(2 ** 63), cast, {})).toEqual({
+      status: "ok", value: -9223372036854775808n, int64: -9223372036854775808n,
+    });
+  });
+
   it("unit converts time units, SI/IEC byte units, and rejects cross-dimension", () => {
     expect(
       evaluateFieldValue(
