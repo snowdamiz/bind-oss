@@ -142,7 +142,12 @@ function sanitizeAttrsMap(
         });
         continue;
       }
-      out[key] = val;
+      Object.defineProperty(out, key, {
+        value: val,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
       count += 1;
     } catch (err) {
       reportErrorSafe(onError, {
@@ -377,7 +382,7 @@ function snapshotRawContext(context: LoggerContext | undefined): LoggerContext |
 
 /**
  * Builds a deterministic shape key for structured-event call-site caching:
- * severity + length-prefixed event name + sorted field keys.
+ * severity + length-prefixed event name + JSON-encoded sorted field keys.
  */
 export function buildStructuredShapeKey(
   severity: SeverityNumber,
@@ -385,7 +390,7 @@ export function buildStructuredShapeKey(
   fields: Readonly<Record<string, unknown>>,
 ): string {
   const keys = Object.keys(fields).sort();
-  return `event:${severity}:${event.length}:${event}:${keys.join("\0")}`;
+  return `event:${severity}:${event.length}:${event}:${JSON.stringify(keys)}`;
 }
 
 export class BindLoggerCore implements InternalLoggerTarget {

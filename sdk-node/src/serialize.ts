@@ -8,6 +8,17 @@ const UNSERIALIZABLE_PLACEHOLDER = "[Unserializable]";
 
 export type CaptureErrorReporter = (error: TransportError) => void;
 
+// Captured names are data. Define an enumerable own property without invoking
+// assignment semantics, while keeping the usual JSON object prototype.
+function defineJsonField(out: JsonObject, key: string, value: JsonValue): void {
+  Object.defineProperty(out, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+}
+
 function reportCaptureError(
   onError: CaptureErrorReporter | undefined,
   message: string,
@@ -104,7 +115,7 @@ function normalizeErrorObject(
     try {
       const prop = (err as unknown as Record<string, unknown>)[key];
       if (prop !== undefined) {
-        out[key] = normalizeInternal(prop, ancestors, depth + 1, onError);
+        defineJsonField(out, key, normalizeInternal(prop, ancestors, depth + 1, onError));
       }
     } catch (propErr) {
       reportCaptureError(
@@ -112,7 +123,7 @@ function normalizeErrorObject(
         `Failed to read Error property ${JSON.stringify(key)} during log capture`,
         propErr,
       );
-      out[key] = UNSERIALIZABLE_PLACEHOLDER;
+      defineJsonField(out, key, UNSERIALIZABLE_PLACEHOLDER);
     }
   }
 
@@ -240,7 +251,7 @@ function normalizeInternal(
           continue;
         }
         const keyStr = typeof k === "string" ? k : String(k);
-        out[keyStr] = normalizeInternal(v, ancestors, depth + 1, onError);
+        defineJsonField(out, keyStr, normalizeInternal(v, ancestors, depth + 1, onError));
       }
       return out;
     }
@@ -280,14 +291,14 @@ function normalizeInternal(
         if (prop === undefined) {
           continue;
         }
-        out[key] = normalizeInternal(prop, ancestors, depth + 1, onError);
+        defineJsonField(out, key, normalizeInternal(prop, ancestors, depth + 1, onError));
       } catch (err) {
         reportCaptureError(
           onError,
           `Failed to read property ${JSON.stringify(key)} during log capture`,
           err,
         );
-        out[key] = UNSERIALIZABLE_PLACEHOLDER;
+        defineJsonField(out, key, UNSERIALIZABLE_PLACEHOLDER);
       }
     }
     return out;
@@ -350,14 +361,14 @@ export function normalizeStructuredFields(
         if (prop === undefined) {
           continue;
         }
-        out[key] = normalizeInternal(prop, ancestors, 1, onError);
+        defineJsonField(out, key, normalizeInternal(prop, ancestors, 1, onError));
       } catch (err) {
         reportCaptureError(
           onError,
           `Failed to read structured log field ${JSON.stringify(key)}`,
           err,
         );
-        out[key] = UNSERIALIZABLE_PLACEHOLDER;
+        defineJsonField(out, key, UNSERIALIZABLE_PLACEHOLDER);
       }
     }
   } finally {

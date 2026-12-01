@@ -3,10 +3,14 @@ import { createRequire } from "node:module";
 import { describe, it } from "vitest";
 import {
   buildStructuredShapeKey,
+  CallSiteResolver,
   createLogger,
   flush,
   init,
   log,
+  normalizeJsonValue,
+  normalizeStructuredFields,
+  serializeRecordInput,
   Severity,
   shutdown,
   type BatchIdentity,
@@ -59,6 +63,80 @@ class MemorySink implements RecordSink {
 }
 
 describe("tagged-template and structured log capture API", () => {
+  it("retains ordinary JSON field names as enumerable own data properties", () => {
+    const fields = {
+      "": "note",
+      "order.id": { "item,qty": 2, 'display "name"': "widget" },
+      event: "customer.event",
+    };
+    const normalized = normalizeJsonValue(fields);
+    assert.deepEqual(normalized, fields);
+    assert.deepEqual(Object.getOwnPropertyDescriptor(normalized, "order.id"), {
+      value: fields["order.id"],
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+    assert.deepEqual(normalizeStructuredFields(fields), fields);
+
+    const map = new Map<string, unknown>(Object.entries(fields));
+    assert.deepEqual(normalizeJsonValue(map), fields);
+
+    const error = Object.assign(new Error("order failed"), fields);
+    assert.deepEqual(normalizeJsonValue(error), {
+      name: error.name,
+      message: error.message,
+      stack: error.stack,
+      ...fields,
+    });
+  });
+
+  it("keeps ordinary JSON fields and attrs through child context and wire serialization", () => {
+    const sink = new MemorySink();
+    const logger = createLogger(sink, {
+      context: {
+        attrs: { "service.name": "checkout", "display:label": "base" },
+        fields: { "order.id": "base", event: "customer.event" },
+      },
+      callsite: { enabled: false },
+    });
+    const child = logger.child({
+      attrs: { "display:label": "child", "": "note" },
+      fields: { "order.id": "child", fields: { enabled: true } },
+    });
+    const fields = {
+      "order.id": "o-42",
+      "": true,
+      "item,qty": 2,
+      nested: { "display.name": "widget" },
+    };
+    assert.equal(child.info`details ${fields}`, true);
+    assert.equal(child.info("order.paid", fields, {
+      attrs: { "display:label": "call", "order.id": "o-42" },
+    }), true);
+
+    const [tag, structured] = sink.records.map((record) =>
+      JSON.parse(serializeRecordInput(record, () => 42n).json),
+    );
+    assert.deepEqual(tag, {
+      ts: "42",
+      severity: Severity.INFO,
+      body: `details ${JSON.stringify(fields)}`,
+      tpl: { strings: ["details ", ""], args: [fields] },
+      attrs: { "service.name": "checkout", "display:label": "child", "": "note" },
+    });
+    assert.deepEqual(structured, {
+      ts: "42",
+      severity: Severity.INFO,
+      body: {
+        event: "order.paid",
+        fields: { event: "customer.event", fields: { enabled: true }, ...fields },
+      },
+      tpl: { strings: ["order.paid"], args: [] },
+      attrs: { "service.name": "checkout", "display:label": "call", "": "note", "order.id": "o-42" },
+    });
+  });
+
   it("captures literal parts and typed argument values separately across all severity levels", () => {
     const sink = new MemorySink();
     const logger = createLogger(sink, { callsite: { enabled: false } });
@@ -314,6 +392,53 @@ describe("tagged-template and structured log capture API", () => {
     assert.notEqual(key, buildStructuredShapeKey(Severity.INFO, "paid", { a: 1, b: false }));
     assert.notEqual(key, buildStructuredShapeKey(Severity.WARN, "failed", { a: 1, b: false }));
     assert.notEqual(key, buildStructuredShapeKey(Severity.WARN, "paid", { a: 1, c: false }));
+  });
+
+  it("encodes sorted structured field-key arrays unambiguously", () => {
+    const key = (fields: Record<string, unknown>) =>
+      buildStructuredShapeKey(Severity.INFO, "order.paid", fields);
+
+    const shapes = [
+      {},
+      { "": true },
+      { "item,qty": 2 },
+      { item: "widget", qty: 2 },
+      { "item:qty": 2 },
+      { 'item "qty"': 2 },
+    ];
+    assert.equal(new Set(shapes.map(key)).size, shapes.length);
+    assert.equal(
+      key({ "item,qty": 2, "": true, 'item "qty"': 3 }),
+      key({ 'item "qty"': 8, "": false, "item,qty": 7 }),
+    );
+  });
+
+  it("caches an empty field map separately from a field with an empty name", () => {
+    const sink = new MemorySink();
+    let line = 10;
+    const resolver = new CallSiteResolver({
+      sampleLimit: 1,
+      captureFrame: () => ({
+        fileName: "orders.js",
+        lineNumber: line++,
+        columnNumber: 1,
+      }),
+      resolveSourceMap: (frame) => ({
+        file: "orders.ts",
+        line: frame.lineNumber,
+        column: frame.columnNumber,
+      }),
+    });
+    const logger = createLogger(sink, { callsite: resolver });
+    assert.equal(logger.info("order.paid"), true);
+    assert.equal(logger.info("order.paid", { "": "note" }), true);
+    assert.equal(logger.info("order.paid"), true);
+    assert.equal(logger.info("order.paid", { "": "other note" }), true);
+
+    assert.deepEqual(sink.records.map((record) => record.callsite?.line), [10, 11, 10, 11]);
+    assert.equal(resolver.getStats().shapeCacheSize, 2);
+    assert.equal(resolver.getStats().stackCaptures, 2);
+    assert.equal(resolver.getStats().shapeHits, 2);
   });
 
   it("supports child loggers with bound context and pre-init module-level log.child()", async () => {
