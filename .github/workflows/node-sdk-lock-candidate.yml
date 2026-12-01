@@ -1,0 +1,31 @@
+name: Temporary Node SDK lock candidate
+on:
+  pull_request:
+    branches: ['bind/sdk-node-t1.6.1']
+    paths: ['sdk-node/**', '.github/workflows/node-sdk-lock-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.23.5'
+      - name: Resolve only the candidate dev dependency lock
+        working-directory: sdk-node
+        run: |
+          set -euo pipefail
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          test ! -d node_modules
+          node -e 'const p=require("./package.json"); const l=require("./package-lock.json"); if (l.packages["node_modules/vitest"].version !== p.devDependencies.vitest || Object.keys(p.dependencies || {}).length) process.exit(1)'
+          sha256sum package-lock.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: node-sdk-lock-candidate
+          path: sdk-node/package-lock.json
+          if-no-files-found: error
