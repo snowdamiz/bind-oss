@@ -133,11 +133,16 @@ public struct BindTimestamp: Sendable, Hashable, Comparable, Codable {
 
     /// Returns the exact signed 64-bit epoch nanoseconds if representable within `Int64`.
     public var epochNanoseconds: Int64? {
-        let (secNanos, mulOverflow) = seconds.multipliedReportingOverflow(by: Self.nanosPerSecond)
+        // For negative timestamps, move one second into the remainder so the
+        // multiplication cannot underflow before a positive remainder restores
+        // a representable result (notably Int64.min).
+        let wholeSeconds = seconds < 0 ? seconds + 1 : seconds
+        let remainder = seconds < 0 ? Int64(nanoseconds) - Self.nanosPerSecond : Int64(nanoseconds)
+        let (secNanos, mulOverflow) = wholeSeconds.multipliedReportingOverflow(by: Self.nanosPerSecond)
         guard !mulOverflow else {
             return nil
         }
-        let (total, addOverflow) = secNanos.addingReportingOverflow(Int64(nanoseconds))
+        let (total, addOverflow) = secNanos.addingReportingOverflow(remainder)
         guard !addOverflow else {
             return nil
         }

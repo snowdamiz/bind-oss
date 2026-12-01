@@ -203,6 +203,40 @@ final class BindWireSchemaTests: XCTestCase {
         XCTAssertTrue(now.decimalNanoseconds.allSatisfy({ $0.isASCII && $0.isNumber }))
     }
 
+    func testTimestampInt64NanosecondBoundaries() throws {
+        let cases: [(seconds: Int64, nanos: Int32, decimal: String, epoch: Int64?)] = [
+            (-9_223_372_037, 145_224_191, "-9223372036854775809", nil),
+            (-9_223_372_037, 145_224_192, "-9223372036854775808", Int64.min),
+            (-9_223_372_037, 145_224_193, "-9223372036854775807", Int64.min + 1),
+            (-9_223_372_037, 999_999_999, "-9223372036000000001", -9_223_372_036_000_000_001),
+            (-9_223_372_036, 0, "-9223372036000000000", -9_223_372_036_000_000_000),
+            (-1, 0, "-1000000000", -1_000_000_000),
+            (-1, 999_999_999, "-1", -1),
+            (0, 0, "0", 0),
+            (9_223_372_036, 854_775_806, "9223372036854775806", Int64.max - 1),
+            (9_223_372_036, 854_775_807, "9223372036854775807", Int64.max),
+            (9_223_372_036, 854_775_808, "9223372036854775808", nil),
+            (Int64.min, 0, "-9223372036854775808000000000", nil),
+            (Int64.max, 999_999_999, "9223372036854775807999999999", nil),
+        ]
+
+        for (seconds, nanos, decimal, epoch) in cases {
+            let timestamp = BindTimestamp(seconds: seconds, nanoseconds: nanos)
+            XCTAssertEqual(timestamp.epochNanoseconds, epoch, decimal)
+            XCTAssertEqual(timestamp.decimalNanoseconds, decimal)
+            XCTAssertEqual(BindTimestamp(decimalNanoseconds: decimal), timestamp)
+            if let epoch = epoch {
+                XCTAssertEqual(BindTimestamp(epochNanoseconds: epoch), timestamp)
+            }
+
+            let data = try JSONEncoder().encode(timestamp)
+            XCTAssertEqual(String(decoding: data, as: UTF8.self), "\"\(decimal)\"")
+            let decoded = try JSONDecoder().decode(BindTimestamp.self, from: data)
+            XCTAssertEqual(decoded, timestamp)
+            XCTAssertEqual(decoded.epochNanoseconds, epoch, decimal)
+        }
+    }
+
     func testSeverityBoundsValidation() throws {
         for raw in UInt8(0)...UInt8(24) {
             let severity = try XCTUnwrap(BindSeverity(rawValue: raw))
