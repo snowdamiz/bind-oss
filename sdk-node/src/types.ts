@@ -236,7 +236,10 @@ export interface TransportOptions {
   initialBackoffMs?: number;
   /** Maximum exponential backoff delay in milliseconds. Defaults to `30000`. */
   maxBackoffMs?: number;
-  /** Upper bound applied to server `Retry-After` delays in milliseconds. Defaults to `120000`. */
+  /**
+   * Maximum duration of each Retry-After sleep chunk, not a cap on the server
+   * deadline. Defaults to `120000`; zero uses the platform timer limit.
+   */
   maxRetryAfterMs?: number;
   /** Default timeout in milliseconds for `shutdown()`. Defaults to `10000`. */
   shutdownTimeoutMs?: number;
@@ -250,7 +253,7 @@ export interface TransportOptions {
   nowMs?: () => number;
   /** Optional RNG override returning `[0, 1)` for deterministic backoff jitter tests. */
   random?: () => number;
-  /** Optional abortable sleep override for deterministic retry tests. */
+  /** Optional sleep override; resolves after the requested delay or on abort. */
   sleep?: SleepFn;
   /** Optional batch UUID generator override. */
   generateBatchId?: () => string;

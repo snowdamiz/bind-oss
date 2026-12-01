@@ -1,6 +1,8 @@
 const RETRYABLE_STATUSES = new Set<number>([429, 502, 503, 504]);
 const DELAY_SECONDS_RE = /^\d+$/;
 const HTTP_DATE_PREFIX_RE = /^[A-Za-z]{3}/;
+// Node-compatible timers coerce larger delays to 1ms instead of waiting.
+export const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 /**
  * Returns true strictly for HTTP status codes retryable by Bind ingest:
@@ -11,14 +13,13 @@ export function isRetryableStatus(status: number): boolean {
 }
 
 /**
- * Parses an RFC 9110 `Retry-After` header (either delay-seconds or HTTP-date)
- * into a bounded millisecond delay. Returns `undefined` when absent or invalid.
+ * Parses the full RFC 9110 Retry-After delay without shortening it or
+ * overflowing a JS number. Used by the sender to honor the server deadline.
  */
-export function parseRetryAfterMs(
+export function parseRetryAfterDelayMs(
   headerValue: string | null | undefined,
   nowMs: number,
-  maxRetryAfterMs: number,
-): number | undefined {
+): bigint | undefined {
   if (typeof headerValue !== "string") {
     return undefined;
   }
@@ -27,13 +28,8 @@ export function parseRetryAfterMs(
     return undefined;
   }
 
-  const cap = Math.max(0, Math.floor(maxRetryAfterMs));
-
   if (DELAY_SECONDS_RE.test(trimmed)) {
-    const seconds = BigInt(trimmed);
-    const delayMsBig = seconds * 1000n;
-    const capBig = BigInt(cap);
-    return Number(delayMsBig > capBig ? capBig : delayMsBig);
+    return BigInt(trimmed) * 1000n;
   }
 
   // RFC 9110 HTTP-date formats always start with a 3-letter weekday name.
@@ -43,15 +39,29 @@ export function parseRetryAfterMs(
   }
 
   const parsedDateMs = Date.parse(trimmed);
-  if (!Number.isFinite(parsedDateMs)) {
+  if (!Number.isFinite(parsedDateMs) || !Number.isFinite(nowMs)) {
     return undefined;
   }
 
-  const delta = Math.floor(parsedDateMs - nowMs);
-  if (delta <= 0) {
-    return 0;
+  const delta = BigInt(parsedDateMs) - BigInt(Math.floor(nowMs));
+  return delta > 0n ? delta : 0n;
+}
+
+/**
+ * Compatibility helper returning a caller-bounded numeric delay. A clipped
+ * delay is not sufficient to schedule a retry; use the full delay for that.
+ */
+export function parseRetryAfterMs(
+  headerValue: string | null | undefined,
+  nowMs: number,
+  maxRetryAfterMs: number,
+): number | undefined {
+  const delay = parseRetryAfterDelayMs(headerValue, nowMs);
+  if (delay === undefined) {
+    return undefined;
   }
-  return Math.min(cap, delta);
+  const cap = BigInt(Math.max(0, Math.floor(maxRetryAfterMs)));
+  return Number(delay > cap ? cap : delay);
 }
 
 /**
@@ -79,26 +89,33 @@ export function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) {
     return Promise.resolve();
   }
-  const delay = Math.max(0, Math.floor(ms));
-  if (delay === 0) {
+  const delay = Math.ceil(ms);
+  if (!(delay > 0)) {
     return Promise.resolve();
   }
 
   return new Promise<void>((resolve) => {
-    const onAbort = () => {
-      clearTimeout(timer);
+    const deadline = performance.now() + delay;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+      signal?.removeEventListener("abort", finish);
       resolve();
     };
-
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, delay);
-
-    if (typeof timer.unref === "function") {
-      timer.unref();
-    }
-
-    signal?.addEventListener("abort", onAbort, { once: true });
+    const wait = () => {
+      const remaining = Math.ceil(deadline - performance.now());
+      if (remaining <= 0 || signal?.aborted) {
+        finish();
+        return;
+      }
+      timer = setTimeout(wait, Math.min(remaining, MAX_TIMER_DELAY_MS));
+      if (typeof timer.unref === "function") {
+        timer.unref();
+      }
+    };
+    signal?.addEventListener("abort", finish, { once: true });
+    wait();
   });
 }

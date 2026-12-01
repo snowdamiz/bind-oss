@@ -4,6 +4,7 @@ import {
   buildIdentityPayloadFragment,
   computeBackoffMs,
   createNanosecondClock,
+  defaultSleep,
   formatTimestampNs,
   isRetryableStatus,
   nowEpochNs,
@@ -11,6 +12,7 @@ import {
   resolveBatchUrl,
   resolveIdentity,
 } from "../src/index.js";
+import { parseRetryAfterDelayMs } from "../src/retry.js";
 
 describe("clock and timestamp formatting", () => {
   it("captures BigInt epoch nanoseconds without float precision loss", () => {
@@ -164,6 +166,41 @@ describe("retry rules, Retry-After, and backoff", () => {
     assert.equal(parseRetryAfterMs("", now, 60_000), undefined);
     assert.equal(parseRetryAfterMs("-5", now, 60_000), undefined);
     assert.equal(parseRetryAfterMs("not-a-date", now, 60_000), undefined);
+  });
+
+  it("preserves the full server delay, including values above number and timer limits", () => {
+    const now = Date.parse("2026-11-26T12:00:00.000Z");
+    assert.equal(parseRetryAfterDelayMs("180", now), 180_000n);
+    assert.equal(
+      parseRetryAfterDelayMs("Thu, 26 Nov 2026 13:00:00 GMT", now),
+      3_600_000n,
+    );
+    assert.equal(
+      parseRetryAfterDelayMs("9999999999999999999999", now),
+      9_999_999_999_999_999_999_999_000n,
+    );
+    assert.equal(
+      parseRetryAfterDelayMs("Thu, 26 Nov 2026 12:00:01 GMT", now + 999.5),
+      1n,
+    );
+    assert.equal(parseRetryAfterDelayMs("0", now), 0n);
+    assert.equal(parseRetryAfterDelayMs("-5", now), undefined);
+  });
+
+  it("does not turn an oversized timer delay into an immediate sleep", async () => {
+    const controller = new AbortController();
+    let finished = false;
+    const sleeping = defaultSleep(2_147_483_648, controller.signal).then(() => {
+      finished = true;
+    });
+    try {
+      await new Promise<void>((resolve) => setTimeout(resolve, 30));
+      assert.equal(finished, false);
+    } finally {
+      controller.abort();
+      await sleeping;
+    }
+    assert.equal(finished, true);
   });
 
   it("computes bounded exponential backoff with equal jitter deterministically", () => {

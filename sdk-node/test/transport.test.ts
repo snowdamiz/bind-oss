@@ -288,6 +288,172 @@ describe("BatchTransport against deterministic fake ingest server", () => {
     assert.deepEqual(receivedBodies, sentBodies);
   });
 
+  for (const compression of ["gzip", "none"] as const) {
+    it(`drops oversized single envelopes in ${compression} mode and carries their drop counts forward`, async () => {
+      const errors: TransportError[] = [];
+      const maxBytes = 256;
+      const transport = createTransport({
+        key: "bk_oversize",
+        endpoint: server.url,
+        service: "size",
+        env: "test",
+        release: "1",
+        compression,
+        maxRecordBytes: 4_096,
+        maxBatchCompressedBytes: maxBytes,
+        flushIntervalMs: 60_000,
+        onError: (err) => errors.push(err),
+      });
+
+      const oversized = randomBytes(1_024).toString("hex");
+      // Existing pending drops must survive the rejected encoded envelope.
+      assert.equal(
+        transport.enqueue({ ts: 1n, severity: Severity.INFO, body: "x".repeat(5_000) }),
+        false,
+      );
+      assert.equal(
+        transport.enqueue({ ts: 2n, severity: Severity.INFO, body: oversized }),
+        true,
+      );
+      await transport.flush();
+      assert.equal(server.requests.length, 0);
+      assert.equal(transport.getStats().queuedRecords, 0);
+      assert.equal(transport.getStats().pendingDropped, 2);
+      assert.equal(transport.getStats().totalDropped, 2);
+
+      // Enqueue an oversized record followed by sendable records (including
+      // the gzip split fallback). Do not drop the remainder or stall the drain.
+      assert.equal(transport.enqueue({ ts: 3n, severity: Severity.INFO, body: oversized }), true);
+      assert.equal(transport.enqueue({ ts: 4n, severity: Severity.INFO, body: "next" }), true);
+      assert.equal(transport.enqueue({ ts: 5n, severity: Severity.INFO, body: "last" }), true);
+      await transport.flush();
+      await transport.shutdown();
+
+      assert.ok(server.requests.length > 0);
+      for (const req of server.requests) {
+        assert.ok(req.rawBody.byteLength <= maxBytes);
+      }
+      assert.deepEqual(
+        server.requests.flatMap((req) => req.envelope.records.map((record) => record.body)),
+        ["next", "last"],
+      );
+      assert.equal(server.requests[0]!.envelope.dropped, 3);
+      assert.equal(server.requests.slice(1).some((req) => "dropped" in req.envelope), false);
+      assert.equal(transport.getStats().pendingDropped, 0);
+      assert.equal(transport.getStats().totalDropped, 3);
+      assert.equal(transport.getStats().totalSentRecords, 2);
+      assert.equal(transport.getStats().totalFailedBatches, 0);
+      assert.equal(transport.getStats().queuedBytes, 0);
+      assert.deepEqual(errors.map((err) => err.code), [
+        "record_too_large", "record_too_large", "record_too_large",
+      ]);
+    });
+  }
+
+  it("allows an exactly fitting envelope but accounts for a record that no longer fits with drop metadata", async () => {
+    const identity = { service: "size", env: "test", release: "1" };
+    const body = "x".repeat(40);
+    const batchId = "00000000-0000-4000-8000-00000000000";
+    const maxBytes = Buffer.byteLength(JSON.stringify({
+      batch_id: batchId + "1",
+      ...identity,
+      records: [{ ts: "1", severity: Severity.INFO, body }],
+    }));
+    let nextBatchId = 0;
+    const transport = createTransport({
+      key: "bk_exact_size",
+      endpoint: server.url,
+      ...identity,
+      compression: "none",
+      maxBatchCompressedBytes: maxBytes,
+      maxRecordBytes: 128,
+      flushIntervalMs: 60_000,
+      generateBatchId: () => batchId + ++nextBatchId,
+    });
+
+    assert.equal(transport.enqueue({ ts: 1n, severity: Severity.INFO, body }), true);
+    await transport.flush();
+    assert.equal(server.requests.length, 1);
+    assert.equal(server.requests[0]!.rawBody.byteLength, maxBytes);
+
+    assert.equal(transport.enqueue({ ts: 2n, severity: Severity.INFO, body: "x".repeat(200) }), false);
+    assert.equal(transport.enqueue({ ts: 3n, severity: Severity.INFO, body }), true);
+    await transport.flush();
+    assert.equal(server.requests.length, 1);
+    assert.equal(transport.getStats().pendingDropped, 2);
+    assert.equal(transport.getStats().totalDropped, 2);
+
+    assert.equal(transport.enqueue({ ts: 4n, severity: Severity.INFO, body: "fits" }), true);
+    await transport.flush();
+    await transport.shutdown();
+    assert.equal(server.requests.length, 2);
+    assert.ok(server.requests[1]!.rawBody.byteLength <= maxBytes);
+    assert.equal(server.requests[1]!.envelope.dropped, 2);
+    assert.equal(transport.getStats().pendingDropped, 0);
+  });
+
+  it("enforces the default 256 KiB encoded limit even with a larger record limit", async () => {
+    const maxBytes = 256 * 1024;
+    const transport = createTransport({
+      key: "bk_default_oversize",
+      endpoint: server.url,
+      service: "size",
+      env: "test",
+      release: "1",
+      maxRecordBytes: 1024 * 1024,
+      flushIntervalMs: 60_000,
+    });
+    // High-entropy input stays well over 256 KiB after gzip.
+    assert.equal(
+      transport.enqueue({
+        ts: 1n,
+        severity: Severity.INFO,
+        body: randomBytes(400_000).toString("base64"),
+      }),
+      true,
+    );
+    await transport.flush();
+    assert.equal(server.requests.length, 0);
+    assert.equal(transport.getStats().totalDropped, 1);
+    assert.equal(transport.getStats().pendingDropped, 1);
+
+    transport.enqueue({ ts: 2n, severity: Severity.INFO, body: "fits" });
+    await transport.flush();
+    await transport.shutdown();
+    assert.equal(server.requests.length, 1);
+    assert.ok(server.requests[0]!.rawBody.byteLength <= maxBytes);
+    assert.equal(server.requests[0]!.envelope.records[0]?.body, "fits");
+    assert.equal(server.requests[0]!.envelope.dropped, 1);
+    assert.equal(transport.getStats().pendingDropped, 0);
+  });
+
+  it("automatically splits at the default 256 KiB encoded ceiling", async () => {
+    const maxBytes = 256 * 1024;
+    const transport = createTransport({
+      key: "bk_default_size",
+      endpoint: server.url,
+      service: "size",
+      env: "test",
+      release: "1",
+      flushIntervalMs: 60_000,
+    });
+    const bodies = Array.from({ length: 8 }, () => randomBytes(40_000).toString("base64"));
+    for (const body of bodies) {
+      assert.equal(transport.enqueue({ ts: 1n, severity: Severity.INFO, body }), true);
+    }
+    await server.waitForRequests(2, 5_000);
+    await transport.shutdown();
+    assert.ok(server.requests.length >= 2);
+    for (const req of server.requests) {
+      assert.ok(req.rawBody.byteLength <= maxBytes);
+    }
+    assert.deepEqual(
+      server.requests.flatMap((req) => req.envelope.records.map((record) => record.body)),
+      bodies,
+    );
+    assert.equal(transport.getStats().totalDropped, 0);
+  });
+
   it("flushes automatically on flushIntervalMs timer", async () => {
     const transport = createTransport({
       key: "bk_timer",
@@ -305,6 +471,44 @@ describe("BatchTransport against deterministic fake ingest server", () => {
 
     assert.equal(server.requests.length, 1);
     assert.equal(server.requests[0]!.envelope.records[0]?.body, "timer-log");
+  });
+
+  it("flushes a small batch on the default five-second timer", async () => {
+    const transport = createTransport({
+      key: "bk_default_timer",
+      endpoint: server.url,
+      service: "timer",
+      env: "test",
+      release: "1",
+    });
+    const started = Date.now();
+    assert.equal(transport.enqueue({ ts: 1n, severity: Severity.INFO, body: "default-timer" }), true);
+    await server.waitForRequests(1, 10_000);
+    await transport.shutdown();
+    const elapsed = server.requests[0]!.receivedAtMs - started;
+    assert.ok(elapsed >= 4_900 && elapsed < 10_000, `default flush took ${elapsed}ms`);
+    assert.equal(server.requests.length, 1);
+    assert.equal(server.requests[0]!.envelope.records[0]?.body, "default-timer");
+  });
+
+  it("waits for a slow successful response without retrying under the default request timeout", async () => {
+    server.enqueueResponse({ status: 200, delayMs: 300 });
+    const transport = createTransport({
+      key: "bk_slow_success",
+      endpoint: server.url,
+      flushIntervalMs: 60_000,
+    });
+    assert.equal(transport.enqueue({ ts: 1n, severity: Severity.INFO, body: "slow" }), true);
+    const flushing = transport.flush();
+    await server.waitForRequests(1, 3_000);
+    assert.equal(transport.getStats().totalSentBatches, 0);
+    await flushing;
+    await transport.shutdown();
+    assert.ok(Date.now() - server.requests[0]!.receivedAtMs >= 250);
+    assert.equal(server.requests.length, 1);
+    assert.equal(transport.getStats().totalSentRecords, 1);
+    assert.equal(transport.getStats().totalRetries, 0);
+    assert.equal(transport.getStats().totalFailedBatches, 0);
   });
 
   it("retries 429, 503, 502, 504 with Retry-After and backoff while keeping batch bytes and batch_id identical", async () => {
@@ -367,6 +571,176 @@ describe("BatchTransport against deterministic fake ingest server", () => {
     assert.equal(stats.totalSentRecords, 1);
     assert.equal(stats.totalRetries, 4);
     assert.equal(stats.totalFailedBatches, 0);
+  });
+
+  it("honors long Retry-After delays and HTTP-dates without releasing or re-encoding the active batch", { timeout: 5_000 }, async () => {
+    let virtualNow = Date.parse("2026-11-26T15:00:00.000Z");
+    const sleeps: number[] = [];
+    let enterSleep!: () => void;
+    const entered = new Promise<void>((resolve) => { enterSleep = resolve; });
+    let releaseSleep!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseSleep = resolve; });
+    server.enqueueResponse(
+      { status: 429, headers: { "retry-after": "180" } },
+      { status: 503, headers: { "retry-after": new Date(virtualNow + 361_000).toUTCString() } },
+      { status: 200 },
+      { status: 200 },
+    );
+    const transport = createTransport({
+      key: "bk_long_retry",
+      endpoint: server.url,
+      service: "retry",
+      env: "test",
+      release: "1",
+      maxQueueBytes: 64,
+      flushIntervalMs: 60_000,
+      maxRetries: 2,
+      nowMs: () => virtualNow,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        if (sleeps.length === 1) {
+          enterSleep();
+          await gate;
+        }
+        virtualNow += ms;
+      },
+    });
+
+    assert.equal(transport.enqueue({ ts: 1n, severity: Severity.INFO, body: "held" }), true);
+    const flushing = transport.flush();
+    await entered;
+    let joinedFlush: Promise<void> | undefined;
+    try {
+      assert.equal(server.requests.length, 1);
+      // While waiting, the regular bounded queue still evicts debug first.
+      assert.equal(transport.enqueue({ ts: 2n, severity: Severity.DEBUG, body: "debug" }), true);
+      assert.equal(transport.enqueue({ ts: 3n, severity: Severity.ERROR, body: "error" }), true);
+      assert.equal(transport.getStats().queuedRecords, 1);
+      assert.ok(transport.getStats().queuedBytes <= 64);
+      assert.equal(transport.getStats().totalDropped, 1);
+      joinedFlush = transport.flush();
+      assert.equal(server.requests.length, 1);
+    } finally {
+      releaseSleep();
+    }
+    await Promise.all([flushing, joinedFlush]);
+    await transport.shutdown();
+
+    // The default 120s chunk size must never shorten the server's wait.
+    assert.deepEqual(sleeps, [120_000, 60_000, 120_000, 61_000]);
+    assert.equal(server.requests.length, 4);
+    const first = server.requests[0]!;
+    for (const retry of server.requests.slice(1, 3)) {
+      assert.deepEqual(retry.rawBody, first.rawBody);
+      assert.equal(retry.envelope.batch_id, first.envelope.batch_id);
+    }
+    const next = server.requests[3]!;
+    assert.notEqual(next.envelope.batch_id, first.envelope.batch_id);
+    assert.equal(next.envelope.records[0]?.body, "error");
+    assert.equal(next.envelope.dropped, 1);
+    assert.equal(transport.getStats().totalRetries, 2);
+    assert.equal(transport.getStats().totalSentRecords, 2);
+    assert.equal(transport.getStats().pendingDropped, 0);
+  });
+
+  it("chunks Retry-After above the platform timer limit even with a larger configured limit", async () => {
+    const sleeps: number[] = [];
+    server.enqueueResponse(
+      { status: 429, headers: { "retry-after": "2147484" } },
+      { status: 200 },
+    );
+    const transport = createTransport({
+      key: "bk_long_timer",
+      endpoint: server.url,
+      flushIntervalMs: 60_000,
+      maxRetryAfterMs: Number.MAX_SAFE_INTEGER,
+      sleep: async (ms) => { sleeps.push(ms); },
+    });
+    transport.enqueue({ ts: 1n, severity: Severity.INFO, body: "held" });
+    await transport.flush();
+    await transport.shutdown();
+    assert.deepEqual(sleeps, [2_147_483_647, 353]);
+    assert.equal(server.requests.length, 2);
+    assert.deepEqual(server.requests[0]!.rawBody, server.requests[1]!.rawBody);
+    assert.equal(transport.getStats().totalRetries, 1);
+  });
+
+  it("honors the entire delay with a small configured chunk and no backoff for Retry-After zero", async () => {
+    const sleeps: number[] = [];
+    server.enqueueResponse(
+      { status: 429, headers: { "retry-after": "2" } },
+      { status: 503, headers: { "retry-after": "0" } },
+      { status: 200 },
+    );
+    const transport = createTransport({
+      key: "bk_configured_wait",
+      endpoint: server.url,
+      flushIntervalMs: 60_000,
+      maxRetryAfterMs: 750,
+      sleep: async (ms) => { sleeps.push(ms); },
+    });
+    transport.enqueue({ ts: 1n, severity: Severity.INFO, body: "held" });
+    await transport.flush();
+    await transport.shutdown();
+    assert.deepEqual(sleeps, [750, 750, 500, 0]);
+    assert.equal(server.requests.length, 3);
+    for (const retry of server.requests.slice(1)) {
+      assert.deepEqual(retry.rawBody, server.requests[0]!.rawBody);
+    }
+    assert.equal(transport.getStats().totalRetries, 2);
+  });
+
+  it("still honors Retry-After on retry exhaustion before sending a different batch", { timeout: 5_000 }, async () => {
+    server.enqueueResponse(
+      { status: 429, headers: { "retry-after": "180" } },
+      { status: 200 },
+    );
+    let enterSleep!: () => void;
+    const entered = new Promise<void>((resolve) => { enterSleep = resolve; });
+    let releaseSleep!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseSleep = resolve; });
+    const sleeps: number[] = [];
+    const transport = createTransport({
+      key: "bk_retry_exhaustion",
+      endpoint: server.url,
+      flushIntervalMs: 60_000,
+      maxRetries: 0,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        enterSleep();
+        await gate;
+      },
+    });
+
+    const started = performance.now();
+    transport.enqueue({ ts: 1n, severity: Severity.INFO, body: "lost" });
+    await transport.flush();
+    assert.equal(server.requests.length, 1);
+    assert.equal(transport.getStats().totalDropped, 1);
+    assert.equal(transport.getStats().pendingDropped, 1);
+    transport.enqueue({ ts: 2n, severity: Severity.INFO, body: "next" });
+    const flushing = transport.flush();
+    try {
+      await Promise.race([
+        entered,
+        flushing.then(() => assert.fail("next flush bypassed Retry-After")),
+      ]);
+      assert.equal(server.requests.length, 1);
+    } finally {
+      releaseSleep();
+    }
+    await flushing;
+    await transport.shutdown();
+    const waited = sleeps.reduce((sum, ms) => sum + ms, 0);
+    assert.ok(waited >= 180_000 - Math.ceil(performance.now() - started));
+    assert.ok(waited <= 180_000);
+    assert.equal(server.requests.length, 2);
+    assert.notEqual(server.requests[0]!.envelope.batch_id, server.requests[1]!.envelope.batch_id);
+    assert.equal(server.requests[1]!.envelope.dropped, 1);
+    assert.equal(server.requests[1]!.envelope.records[0]?.body, "next");
+    assert.equal(transport.getStats().totalRetries, 0);
+    assert.equal(transport.getStats().totalFailedBatches, 1);
+    assert.equal(transport.getStats().pendingDropped, 0);
   });
 
   it("does not retry 200 partial_success or non-retryable 4xx/500 statuses", async () => {
@@ -638,7 +1012,7 @@ describe("BatchTransport against deterministic fake ingest server", () => {
 
     // Shutdown also interrupts an active long Retry-After backoff sleep promptly.
     server.reset();
-    server.enqueueResponse({ status: 429, headers: { "retry-after": "60" } });
+    server.enqueueResponse({ status: 429, headers: { "retry-after": "600" } });
     const sleepTransport = createTransport({
       key: "bk_shutdown_sleep",
       endpoint: server.url,
@@ -658,6 +1032,9 @@ describe("BatchTransport against deterministic fake ingest server", () => {
       Date.now() - sleepStart < 1_000,
       "shutdown should abort Retry-After sleep promptly",
     );
+    assert.equal(server.requests.length, 1);
+    assert.equal(sleepTransport.getStats().totalDropped, 1);
+    assert.equal(sleepTransport.getStats().pendingDropped, 1);
 
     // Missing key disables cleanly without throwing.
     const missingKeyErrors: TransportError[] = [];

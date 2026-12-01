@@ -18,7 +18,8 @@ import {
   computeBackoffMs,
   defaultSleep,
   isRetryableStatus,
-  parseRetryAfterMs,
+  MAX_TIMER_DELAY_MS,
+  parseRetryAfterDelayMs,
 } from "./retry.js";
 import type {
   BatchIdentity,
@@ -93,7 +94,7 @@ function defaultFetchImpl(
  * Guarantees:
  * - Bounded in-memory queue with oldest-debug-first eviction and drop counting
  * - Flush triggers at max record count (500), max compressed payload size (256 KiB), or interval (5s)
- * - Size-aware batch splitting so no multi-record request exceeds `maxBatchCompressedBytes`
+ * - Size-aware batch splitting and dropping unsendable records so no request exceeds `maxBatchCompressedBytes`
  * - Exact byte-for-byte payload and `batch_id` stability across retries
  * - Strict retryable statuses (429, 502, 503, 504), `Retry-After`, exponential backoff + jitter, timeouts
  * - Never throws into customer code
@@ -136,6 +137,9 @@ export class BatchTransport implements RecordSink {
   private sizeCheckRecheckNeeded = false;
   private lastSizeCheckRawBytes = 0;
   private lastSizeCheckCompressedBytes = 0;
+  // A server deadline survives dropping a batch on retry exhaustion. A new
+  // batch (even from an explicit flush) must not bypass that cooldown.
+  private retryAfterCooldown?: { delayMs: bigint; startedAtMs: number };
 
   private totalSentRecords = 0;
   private totalSentBatches = 0;
@@ -541,6 +545,9 @@ export class BatchTransport implements RecordSink {
         !this.shutdownAbortController.signal.aborted
       ) {
         const batch = await this.prepareNextBatch();
+        if (batch === "dropped") {
+          continue;
+        }
         if (!batch) {
           break;
         }
@@ -581,9 +588,10 @@ export class BatchTransport implements RecordSink {
    * Dequeues up to `maxBatchRecords`, splits to fit within
    * `maxBatchCompressedBytes`, and seals an immutable `PreparedBatch` whose
    * `batchId`, identity payload, and encoded `body` bytes remain identical
-   * across every retry attempt.
+   * across every retry attempt. Returns "dropped" when the first record
+   * cannot fit, so the drain can continue with the remaining records.
    */
-  private async prepareNextBatch(): Promise<PreparedBatch | undefined> {
+  private async prepareNextBatch(): Promise<PreparedBatch | "dropped" | undefined> {
     const candidates = this.queue.shiftCount(this.maxBatchRecords);
     if (candidates.length === 0) {
       return undefined;
@@ -625,6 +633,19 @@ export class BatchTransport implements RecordSink {
 
       if (chosenCount < candidates.length) {
         this.queue.prepend(candidates.slice(chosenCount));
+      }
+
+      // Both splitters can fall back to a single record. Even that envelope
+      // (including identity, UUID and dropped count) must fit the wire limit.
+      // Restore prior drops and account for only the unsendable records here.
+      if (chosenEncoded.body.byteLength > this.maxBatchCompressedBytes) {
+        this.queue.restoreFailedBatch(dropped, chosenCount);
+        this.reportError({
+          code: "record_too_large",
+          message: `Encoded batch size (${chosenEncoded.body.byteLength} bytes) exceeds maxBatchCompressedBytes; record dropped`,
+          batchId,
+        });
+        return "dropped";
       }
 
       return Object.freeze({
@@ -747,6 +768,20 @@ export class BatchTransport implements RecordSink {
     };
   }
 
+  private async sleepRetryAfter(delayMs: bigint, signal: AbortSignal): Promise<void> {
+    // maxRetryAfterMs limits each sleep, not the time the server can ask us
+    // to wait. Keep one sealed batch in flight and the regular bounded queue.
+    const maxChunk = BigInt(
+      Math.min(this.maxRetryAfterMs || MAX_TIMER_DELAY_MS, MAX_TIMER_DELAY_MS),
+    );
+    let remaining = delayMs;
+    while (remaining > 0n && !signal.aborted) {
+      const chunk = remaining > maxChunk ? maxChunk : remaining;
+      await this.sleepFn(Number(chunk), signal);
+      remaining -= chunk;
+    }
+  }
+
   private async sendBatch(batch: PreparedBatch): Promise<SendOutcome> {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.key}`,
@@ -757,6 +792,15 @@ export class BatchTransport implements RecordSink {
     }
 
     const shutdownSignal = this.shutdownAbortController.signal;
+
+    if (this.retryAfterCooldown) {
+      const { delayMs, startedAtMs } = this.retryAfterCooldown;
+      const elapsed = BigInt(Math.floor(performance.now() - startedAtMs));
+      if (delayMs > elapsed) {
+        await this.sleepRetryAfter(delayMs - elapsed, shutdownSignal);
+      }
+      this.retryAfterCooldown = undefined;
+    }
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       if (shutdownSignal.aborted) {
@@ -865,7 +909,14 @@ export class BatchTransport implements RecordSink {
         return { ok: false, pauseDrain };
       }
 
+      const retryAfterMs = parseRetryAfterDelayMs(retryAfterHeader, this.nowMs());
       if (attempt >= this.maxRetries) {
+        if (retryAfterMs !== undefined && retryAfterMs > 0n) {
+          this.retryAfterCooldown = {
+            delayMs: retryAfterMs,
+            startedAtMs: performance.now(),
+          };
+        }
         this.totalFailedBatches += 1;
         this.reportError({
           code: "retries_exhausted",
@@ -877,22 +928,22 @@ export class BatchTransport implements RecordSink {
         return { ok: false, pauseDrain: true };
       }
 
-      const retryAfterMs = parseRetryAfterMs(
-        retryAfterHeader,
-        this.nowMs(),
-        this.maxRetryAfterMs,
-      );
-      const delayMs =
-        retryAfterMs !== undefined
-          ? retryAfterMs
-          : computeBackoffMs(
-              attempt,
-              this.initialBackoffMs,
-              this.maxBackoffMs,
-              this.random,
-            );
       this.totalRetries += 1;
-      await this.sleepFn(delayMs, shutdownSignal);
+      if (retryAfterMs === 0n) {
+        await this.sleepFn(0, shutdownSignal);
+      } else if (retryAfterMs !== undefined) {
+        await this.sleepRetryAfter(retryAfterMs, shutdownSignal);
+      } else {
+        await this.sleepFn(
+          computeBackoffMs(
+            attempt,
+            this.initialBackoffMs,
+            this.maxBackoffMs,
+            this.random,
+          ),
+          shutdownSignal,
+        );
+      }
     }
 
     this.totalFailedBatches += 1;
