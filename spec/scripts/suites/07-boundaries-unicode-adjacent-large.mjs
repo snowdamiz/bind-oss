@@ -1051,6 +1051,76 @@ export function buildSuite07() {
     })
   );
 
+  // Do not consume a bare decimal point into the float when an adjacent word
+  // can own it. If the immediately adjacent hole cannot own the point, the
+  // line fails instead of relaxing the float grammar.
+  const adjacentFloatWordSpec = vectors.find((v) => v.id === "vec_adj_float_word_002").spec;
+  const adjacentFloatQuotedSpec = textSpec({
+    template: "tpl_07ADJ0014",
+    event: "test.adjacent",
+    segments: [{ lit: "sz=" }, { hole: "sz", class: "float" }, { hole: "unit", class: "quoted" }],
+    fields: [
+      field({ id: "fld_07ADJ0027", name: "sz", from: { hole: "sz" }, type: "float" }),
+      field({ id: "fld_07ADJ0028", name: "unit", from: { hole: "unit" }, type: "string" }),
+    ],
+    sampleLine: 'sz=1.5"GB"',
+    sampleExpect: { sz: 1.5, unit: "GB" },
+  });
+  vectors.push(
+    vec({
+      id: "vec_adj_float_word_trailing_decimal",
+      description: "adjacent float + word holes leave a bare decimal point in the word suffix",
+      tags: ["adjacent_holes", "hole:float", "hole:word", "boundary:trailing_decimal", "ambiguity:scanner_hole_boundary"],
+      spec: adjacentFloatWordSpec,
+      input: textInput("sz=1.GB"),
+      expected: match({ sz: okFloat(1), unit: okStr(".GB") }),
+    }),
+    vec({
+      id: "vec_adj_float_word_trailing_decimal_valid_exponent_control",
+      description: "adjacent float + word holes consume a complete decimal and exponent before the suffix",
+      tags: ["adjacent_holes", "hole:float", "hole:word", "boundary:trailing_decimal", "ambiguity:scanner_hole_boundary"],
+      spec: adjacentFloatWordSpec,
+      input: textInput("sz=1.5e2GB"),
+      expected: match({ sz: okFloat(150), unit: okStr("GB") }),
+    }),
+    vec({
+      id: "vec_adj_float_quoted_reject_trailing_decimal",
+      description: "adjacent float + quoted holes reject a bare decimal point left before the opening quote",
+      tags: ["adjacent_holes", "hole:float", "hole:quoted", "boundary:trailing_decimal", "no_match"],
+      spec: adjacentFloatQuotedSpec,
+      input: textInput('sz=1."GB"'),
+      expected: noMatch(),
+    }),
+    vec({
+      id: "vec_adj_float_quoted_trailing_decimal_valid_control",
+      description: "adjacent float + quoted holes accept a decimal with fractional digits before the opening quote",
+      tags: ["adjacent_holes", "hole:float", "hole:quoted", "boundary:trailing_decimal"],
+      spec: adjacentFloatQuotedSpec,
+      input: textInput('sz=1.5"GB"'),
+      expected: match({ sz: okFloat(1.5), unit: okStr("GB") }),
+    })
+  );
+
+  // A leading-dot float consumes the complete valid mantissa/exponent,
+  // but an incomplete exponent is left for the adjacent word.
+  for (const [label, line, expected] of [
+    ["mantissa", "sz=.5GB", match({ sz: okFloat(0.5), unit: okStr("GB") })],
+    ["exponent", "sz=-.5e2GB", match({ sz: okFloat(-50), unit: okStr("GB") })],
+    ["incomplete_exponent", "sz=+.5ex", match({ sz: okFloat(0.5), unit: okStr("ex") })],
+    ["no_mantissa", "sz=.GB", noMatch()],
+    ["no_suffix", "sz=.5e2", noMatch()],
+  ]) {
+    vectors.push(vec({
+      id: `vec_adj_float_word_leading_dot_${label}`,
+      description: `Adjacent float and word with leading-dot input ${line}`,
+      tags: ["adjacent_holes", "hole:float", "hole:word", "boundary:leading_dot",
+        "ambiguity:scanner_hole_boundary", ...(expected.matched ? ["ieee754"] : ["no_match"])],
+      spec: adjacentFloatWordSpec,
+      input: textInput(line),
+      expected,
+    }));
+  }
+
   return {
     suite: "07-boundaries-unicode-adjacent-large",
     description: "Golden conformance vectors covering canonical order.paid example, adjacent holes, UTF-8 non-ASCII cases (U+00A0, U+3000, combining marks, emoji), 64 KiB boundary records, and multi-field isolation.",

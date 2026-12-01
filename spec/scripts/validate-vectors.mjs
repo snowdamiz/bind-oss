@@ -7,6 +7,7 @@ import { inspect } from "node:util";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { SCHEMAS_DIR, SPEC_ROOT, formatAjvErrors } from "./validate.mjs";
+import { exactJsonInt64, numberSource, parseJsonWithNumberSources } from "./lib/json-number-source.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const VECTORS_DIR = path.join(SPEC_ROOT, "vectors");
@@ -44,6 +45,9 @@ const REDACTION_TOKEN_RE = /^<([a-z][a-z0-9_]*)(?::([^\s<>]+))?>$/;
 const REDACTION_TOKEN_PREFIX_RE = /^<([a-z][a-z0-9_]*)(?::([^\s<>]+))?>/;
 const HEX16_RE = /^[0-9a-f]{16}$/;
 const INNER_HEX64_RE = /^~[0-9a-f]{64}$/;
+
+const FLOAT_PREFIX_RE = /^[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/;
+const FLOAT_FULL_RE = new RegExp(FLOAT_PREFIX_RE.source + "$");
 
 const MONTHS = {
   Jan: 0,
@@ -563,6 +567,9 @@ function lexQuotedAt(line, pos) {
         case "'":
           out += "'";
           break;
+        case "/":
+          out += "/";
+          break;
         case "n":
           out += "\n";
           break;
@@ -580,17 +587,26 @@ function lexQuotedAt(line, pos) {
           break;
         case "u": {
           const hex = line.slice(i + 2, i + 6);
-          if (/^[0-9a-fA-F]{4}$/.test(hex)) {
-            out += String.fromCharCode(parseInt(hex, 16));
-            i += 6;
+          if (!/^[0-9a-fA-F]{4}$/.test(hex)) return null;
+          const code = parseInt(hex, 16);
+          if (code >= 0xd800 && code <= 0xdbff) {
+            // Escaped UTF-16 surrogates must form an adjacent high/low pair.
+            if (line.slice(i + 6, i + 8) !== "\\u") return null;
+            const lowHex = line.slice(i + 8, i + 12);
+            if (!/^[0-9a-fA-F]{4}$/.test(lowHex)) return null;
+            const low = parseInt(lowHex, 16);
+            if (low < 0xdc00 || low > 0xdfff) return null;
+            out += String.fromCodePoint(0x10000 + (code - 0xd800) * 0x400 + low - 0xdc00);
+            i += 12;
             continue;
           }
-          out += esc;
-          break;
+          if (code >= 0xdc00 && code <= 0xdfff) return null;
+          out += String.fromCharCode(code);
+          i += 6;
+          continue;
         }
         default:
-          out += esc;
-          break;
+          return null;
       }
       i += 2;
       continue;
@@ -598,6 +614,7 @@ function lexQuotedAt(line, pos) {
     if (ch === quote) {
       return { raw: out, rawSlice: line.slice(pos, i + 1), nextPos: i + 1 };
     }
+    if (line.charCodeAt(i) < 0x20) return null;
     out += ch;
     i += 1;
   }
@@ -768,7 +785,7 @@ function matchTextSegments(segments, line) {
         break;
       }
       case "float": {
-        const m = /^[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/.exec(rest);
+        const m = FLOAT_PREFIX_RE.exec(rest);
         if (!m) return null;
         lexed = { raw: m[0], nextPos: pos + m[0].length };
         break;
@@ -839,6 +856,7 @@ function matchTextSegments(segments, line) {
 function getObjectPath(obj, keyPath) {
   const parts = keyPath.split(".");
   let cur = obj;
+  let source;
   for (const p of parts) {
     if (cur === null || typeof cur !== "object" || Array.isArray(cur)) {
       return { exists: false, value: undefined };
@@ -846,9 +864,10 @@ function getObjectPath(obj, keyPath) {
     if (!Object.prototype.hasOwnProperty.call(cur, p)) {
       return { exists: false, value: undefined };
     }
+    source = numberSource(cur, p);
     cur = cur[p];
   }
-  return { exists: true, value: cur };
+  return { exists: true, value: cur, numberSource: source };
 }
 
 function parseIsoOrRfc3339(raw) {
@@ -945,8 +964,9 @@ function parseUnixDecimalToMs(val, shift) {
   if (typeof val === "number" && !Number.isFinite(val)) return null;
   const str = typeof val === "number" || typeof val === "bigint" ? String(val) : val;
   if (typeof str !== "string") return null;
-  const m = /^([+-]?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?)(\d+))?$/.exec(str);
-  if (!m) return null;
+  // Allow an empty whole part only when a decimal point and digits follow.
+  const m = /^([+-]?)(\d*)(?:\.(\d+))?(?:[eE]([+-]?)(\d+))?$/.exec(str);
+  if (!m || (!m[2] && !m[3])) return null;
   const sign = m[1] === "-" ? -1n : 1n;
   const intPart = m[2];
   const fracPart = m[3] ?? "";
@@ -1054,7 +1074,7 @@ function toNumericDouble(val) {
   if (typeof val === "number") {
     return val;
   }
-  if (typeof val === "string" && /^[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/.test(val)) {
+  if (typeof val === "string" && FLOAT_FULL_RE.test(val)) {
     return Number(val);
   }
   return null;
@@ -1087,6 +1107,21 @@ function evaluateField(field, extracted, context) {
 
   const firstOp = field.transforms?.[0];
   const isDirectUnixS = firstOp?.op === "parse_time" && firstOp.format === "unix_s";
+
+  // A structured JSON number uses its exact source only for an implicit
+  // untransformed int or a leading cast(int), regardless of the final type.
+  // Do not retain it in the pipeline: a later binary64 conversion consumes
+  // the represented value, not the original decimal lexeme.
+  if (extracted.numberSource !== undefined &&
+      (firstOp === undefined ? field.type === "int" : firstOp.op === "cast" && firstOp.to === "int")) {
+    const exact = exactJsonInt64(extracted.numberSource);
+    if (exact.kind === "fractional") {
+      return { status: "parse_error", code: firstOp === undefined ? "type_mismatch" : "cast_failed" };
+    }
+    if (exact.kind === "overflow") return { status: "parse_error", code: "int_overflow" };
+    cur = exact.value;
+    curKind = "int";
+  }
 
   // Initial coercion from hole lexeme when hole has inherent numeric/json class.
   // Preserve original numeric semantics (Int64 check on int holes before scale,
@@ -1248,7 +1283,7 @@ function evaluateField(field, extracted, context) {
               cur = Number(cur);
               curKind = "float";
             } else if (typeof cur === "string") {
-              if (!/^[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/.test(cur)) {
+              if (!FLOAT_FULL_RE.test(cur)) {
                 return { status: "parse_error", code: "cast_failed" };
               }
               const n = Number(cur);
@@ -1423,8 +1458,9 @@ function evaluateField(field, extracted, context) {
         return { status: "ok", type: "float", value: float64ToHex(n) };
       }
       if (typeof cur === "string" && extracted.fromHole) {
-        if (!/^[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/.test(cur)) {
-          return { status: "parse_error", code: "type_mismatch" };
+        if (!FLOAT_FULL_RE.test(cur)) {
+          const code = (field.transforms?.length ?? 0) === 0 ? "cast_failed" : "type_mismatch";
+          return { status: "parse_error", code };
         }
         const n = Number(cur);
         if (!Number.isFinite(n)) return { status: "parse_error", code: "float_overflow" };
@@ -1455,7 +1491,7 @@ function evaluateField(field, extracted, context) {
   }
 }
 
-function extractRawFromValue(val) {
+function extractRawFromValue(val, source) {
   if (val === null || val === undefined) {
     return { missing: true };
   }
@@ -1480,6 +1516,7 @@ function extractRawFromValue(val) {
       missing: false,
       value: val,
       kind: Number.isInteger(val) ? "int" : "float",
+      numberSource: source,
       tokenInfo: null,
       fromHole: false,
     };
@@ -1558,9 +1595,9 @@ export function evaluateVector(spec, input, context) {
       }
     } else if ("path" in field.from) {
       const found = getObjectPath(input.object, field.from.path);
-      extracted = found.exists ? extractRawFromValue(found.value) : { missing: true };
+      extracted = found.exists ? extractRawFromValue(found.value, found.numberSource) : { missing: true };
     } else if ("arg" in field.from) {
-      extracted = extractRawFromValue(input.args[field.from.arg]);
+      extracted = extractRawFromValue(input.args[field.from.arg], numberSource(input.args, field.from.arg));
     }
     fields[field.name] = evaluateField(field, extracted, context);
   }
@@ -1756,9 +1793,23 @@ export function validateVectorSuiteDocument(suiteDoc, validator) {
       for (const [k, v] of Object.entries(testActual.fields)) {
         simplified[k] = fieldResultToSpecTestValue(v);
       }
-      if (!deepEqual(simplified, tc.expect)) {
+      const expected = { ...tc.expect };
+      for (const field of vec.spec.fields) {
+        // Only declared Int64 fields interpret expectations exactly. Numbers
+        // nested in JSON expectations, scale operands and timestamps remain
+        // in their existing domains. A numeric expectation that rounded to
+        // an integer must still be rejected when the source was fractional.
+        if (field.type !== "int" || typeof expected[field.name] !== "number") continue;
+        const source = numberSource(tc.expect, field.name);
+        if (source === undefined) continue;
+        const exact = exactJsonInt64(source);
+        expected[field.name] = exact.kind === "int"
+          ? fieldResultToSpecTestValue({ status: "ok", type: "int", value: exact.value.toString(10) })
+          : { invalid_int_token: source, reason: exact.kind };
+      }
+      if (!deepEqual(simplified, expected)) {
         errors.push(
-          `${vec.id}: spec.tests[${ti}] expectation mismatch:\n  expected: ${formatDiagnosticPreview(tc.expect)}\n  actual:   ${formatDiagnosticPreview(simplified)}`
+          `${vec.id}: spec.tests[${ti}] expectation mismatch:\n  expected: ${formatDiagnosticPreview(expected)}\n  actual:   ${formatDiagnosticPreview(simplified)}`
         );
       }
     }
@@ -1946,7 +1997,7 @@ export function validateAllVectors(options = {}) {
       errors.push(`Manifest SHA-256 mismatch for ${entry.file}: manifest=${entry.sha256}, actual=${actualSha}`);
     }
 
-    const suiteDoc = readJson(suitePath);
+    const suiteDoc = parseJsonWithNumberSources(fs.readFileSync(suitePath, "utf8"));
     if (suiteDoc.suite !== entry.suite) {
       errors.push(`Suite name mismatch for ${entry.file}: manifest=${entry.suite}, file=${suiteDoc.suite}`);
     }

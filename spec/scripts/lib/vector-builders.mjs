@@ -1,4 +1,62 @@
 import crypto from "node:crypto";
+import { isJsonNumberToken } from "./json-number-source.mjs";
+
+class RawNumberToken {
+  constructor(token) {
+    if (!isJsonNumberToken(token)) throw new Error("Invalid raw JSON number token");
+    this.token = token;
+    Object.freeze(this);
+  }
+}
+
+// An explicit, validated numeric token instead of an already-rounded JS
+// number. This is generator-only; on disk it is an ordinary JSON number.
+export function rawNumber(token) {
+  return new RawNumberToken(token);
+}
+
+class ObjectMembers {
+  constructor(entries) {
+    this.entries = Object.freeze(entries.map(([key, value]) => {
+      if (typeof key !== "string") throw new Error("JSON object member key must be a string");
+      return Object.freeze([key, value]);
+    }));
+    Object.freeze(this);
+  }
+}
+
+// Ordered members allow a fixture with duplicate object keys, which a JS
+// object literal could not represent. Keys are still escaped by JSON.stringify.
+export function objectMembers(entries) {
+  return new ObjectMembers(entries);
+}
+
+// Pretty-print the generator's JSON-compatible arrays/objects using the
+// existing two-space format, emitting only validated raw number tokens
+// verbatim. No placeholder replacement, unchecked fragments or Node-specific
+// JSON.rawJSON feature is needed.
+export function stringifyVectorDocument(doc) {
+  function encode(value, depth) {
+    if (value instanceof RawNumberToken) return value.token;
+    if (value === null || typeof value !== "object") return JSON.stringify(value);
+    const array = Array.isArray(value);
+    const indent = "  ".repeat(depth + 1);
+    const entries = array
+      ? Array.from(value, (item) => encode(item, depth + 1) ?? "null")
+      : (value instanceof ObjectMembers ? value.entries : Object.entries(value))
+          .flatMap(([key, item]) => {
+            const encoded = encode(item, depth + 1);
+            return encoded === undefined ? [] : [`${JSON.stringify(key)}: ${encoded}`];
+          });
+    const open = array ? "[" : "{";
+    const close = array ? "]" : "}";
+    return entries.length === 0
+      ? open + close
+      : `${open}\n${indent}${entries.join(`,\n${indent}`)}\n${"  ".repeat(depth)}${close}`;
+  }
+  return encode(doc, 0);
+}
+
 
 export const DEFAULT_CONTEXT = {
   hmac_keys: {

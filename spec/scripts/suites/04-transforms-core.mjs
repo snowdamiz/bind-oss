@@ -1324,6 +1324,261 @@ export function buildSuite04() {
     })
   );
 
+  // Structured inputs distinguish booleans from numbers and numeric strings.
+  // Keep explicit cast(int)'s boolean conversion as a paired control for the
+  // rejection by cast(float), and keep implicit float separate from scale.
+  for (const [source, suffix, from, makeSpec, input] of [
+    ["object", "OBJ", { path: "value" }, (opts, sample) => objectSpec({
+      ...opts, shape: ["value"], sampleObject: { value: sample },
+    }), (value) => objectInput({ value })],
+    ["args", "ARG", { arg: 0 }, (opts, sample) => argsSpec({
+      ...opts, strings: ["v=", ""], sampleArgs: [sample],
+    }), (value) => argsInput(["v=", ""], [value])],
+  ]) {
+    const castSpec = makeSpec({
+      template: `tpl_04BOOL${suffix}`,
+      event: "test.transform.cast_bool_numeric",
+      fields: [
+        field({ id: `fld_04BOOL${suffix}1`, name: "as_float", from, type: "float", transforms: [{ op: "cast", to: "float" }] }),
+        field({ id: `fld_04BOOL${suffix}2`, name: "as_int", from, type: "int", transforms: [{ op: "cast", to: "int" }] }),
+      ],
+      sampleExpect: { as_float: 12, as_int: 12 },
+    }, 12);
+    for (const [label, value, expected] of [
+      ["true", true, match({ as_float: parseErr("cast_failed"), as_int: okInt("1") })],
+      ["false", false, match({ as_float: parseErr("cast_failed"), as_int: okInt("0") })],
+      ["number_control", 12, match({ as_float: okFloat(12), as_int: okInt("12") })],
+    ]) {
+      vectors.push(vec({
+        id: `vec_tr_cast_bool_numeric_${source}_${label}`,
+        description: `${source} cast(float) rejects booleans while cast(int) accepts them; input ${label}`,
+        tags: ["transform:cast", "cast:float", "cast:int", "boundary:bool_numeric_cast",
+          ...(typeof value === "boolean" ? ["parse_error"] : ["ieee754"])],
+        spec: castSpec,
+        input: input(value),
+        expected,
+      }));
+    }
+
+    const scaleStringSpec = makeSpec({
+      template: `tpl_04SCALE${suffix}`,
+      event: "test.transform.scale_numeric_string",
+      fields: [
+        field({ id: `fld_04SCALE${suffix}1`, name: "divided", from, type: "float", transforms: [{ op: "scale", div: 100 }] }),
+        field({ id: `fld_04SCALE${suffix}2`, name: "multiplied", from, type: "float", transforms: [{ op: "scale", mul: 3 }] }),
+        field({ id: `fld_04SCALE${suffix}3`, name: "implicit", from, type: "float" }),
+      ],
+      sampleExpect: { divided: 19.99, multiplied: 5997, implicit: 1999 },
+    }, 1999);
+    const mismatch = () => parseErr("type_mismatch");
+    for (const [label, value, divided, multiplied, implicit] of [
+      ["integer_string", "1999", okFloatHex("4033fd70a3d70a3d"), okFloat(5997), mismatch()],
+      ["signed_decimal_exponent_string", "-2.5E+2", okFloat(-2.5), okFloat(-750), mismatch()],
+      ["nonnumeric_string", "not-a-number", mismatch(), mismatch(), mismatch()],
+      ["empty_string", "", mismatch(), mismatch(), mismatch()],
+      ["whitespace_string", " 1999 ", mismatch(), mismatch(), mismatch()],
+      ["hex_string", "0x10", mismatch(), mismatch(), mismatch()],
+      ["trailing_decimal_string", "1.", mismatch(), mismatch(), mismatch()],
+      ["trailing_decimal_exponent_string", "1.e2", mismatch(), mismatch(), mismatch()],
+      ["numeric_control", 1999, okFloatHex("4033fd70a3d70a3d"), okFloat(5997), okFloat(1999)],
+    ]) {
+      vectors.push(vec({
+        id: `vec_tr_scale_strict_numeric_${source}_${label}`,
+        description: `${source} scale accepts strict numeric strings but implicit float requires a number; input ${label}`,
+        tags: ["transform:scale", "type:float", "boundary:strict_numeric_scale",
+          ...(divided.status === "ok" ? ["ieee754"] : []),
+          ...(implicit.status === "parse_error" ? ["parse_error"] : [])],
+        spec: scaleStringSpec,
+        input: input(value),
+        expected: match({ divided, multiplied, implicit }),
+      }));
+    }
+  }
+
+  // One rest capture exercises direct final coercion as well as explicit cast
+  // and both scale operators. Unlike a float hole, malformed text still matches.
+  const decimalTextSpec = textSpec({
+    template: "tpl_04DECTEXT",
+    event: "test.transform.decimal_text",
+    segments: [{ lit: "v=" }, { hole: "v", class: "rest" }],
+    fields: [
+      field({ id: "fld_04DECTEXT1", name: "direct", from: { hole: "v" }, type: "float" }),
+      field({ id: "fld_04DECTEXT2", name: "cast", from: { hole: "v" }, type: "float", transforms: [{ op: "cast", to: "float" }] }),
+      field({ id: "fld_04DECTEXT3", name: "multiplied", from: { hole: "v" }, type: "float", transforms: [{ op: "scale", mul: 2 }] }),
+      field({ id: "fld_04DECTEXT4", name: "divided", from: { hole: "v" }, type: "float", transforms: [{ op: "scale", div: 2 }] }),
+    ],
+    sampleLine: "v=0.5",
+    sampleExpect: { direct: 0.5, cast: 0.5, multiplied: 1, divided: 0.25 },
+  });
+  for (const [label, raw, value] of [
+    ["unsigned", ".5", 0.5],
+    ["negative", "-.5", -0.5],
+    ["positive_exponent", "+.5E+2", 50],
+    ["bare_dot", ".", null],
+    ["missing_mantissa", ".e2", null],
+    ["missing_exponent_digits", "-.5e+", null],
+    ["trailing_decimal", "1.", null],
+    ["space_padded", " .5", null],
+    ["empty", "", null],
+  ]) {
+    const expected = value === null
+      ? match({ direct: parseErr("cast_failed"), cast: parseErr("cast_failed"),
+          multiplied: parseErr("type_mismatch"), divided: parseErr("type_mismatch") })
+      : match({ direct: okFloat(value), cast: okFloat(value), multiplied: okFloat(value * 2),
+          divided: okFloat(value / 2) });
+    vectors.push(vec({
+      id: `vec_tr_decimal_text_${label}`,
+      description: `rest capture feeds direct float conversion, explicit cast and scale: ${label}`,
+      tags: ["hole:rest", "type:float", "transform:cast", "cast:float", "transform:scale",
+        "boundary:leading_dot", "boundary:float_text_diagnostic", value === null ? "parse_error" : "ieee754"],
+      spec: decimalTextSpec,
+      input: textInput(`v=${raw}`),
+      expected,
+    }));
+  }
+
+  // Structured strings may be cast or scaled explicitly but must not be
+  // treated as numeric values merely because their field type is float.
+  for (const [source, suffix, from, makeSpec, input] of [
+    ["object", "OBJ", { path: "value" }, (opts) => objectSpec({
+      ...opts, shape: ["value"], sampleObject: { value: 0.5 },
+    }), (value) => objectInput({ value })],
+    ["args", "ARG", { arg: 0 }, (opts) => argsSpec({
+      ...opts, strings: ["v=", ""], sampleArgs: [0.5],
+    }), (value) => argsInput(["v=", ""], [value])],
+  ]) {
+    const spec = makeSpec({
+      template: `tpl_04DEC${suffix}`,
+      event: "test.transform.decimal_structured",
+      fields: [
+        field({ id: `fld_04DEC${suffix}1`, name: "cast", from, type: "float", transforms: [{ op: "cast", to: "float" }] }),
+        field({ id: `fld_04DEC${suffix}2`, name: "multiplied", from, type: "float", transforms: [{ op: "scale", mul: 2 }] }),
+        field({ id: `fld_04DEC${suffix}3`, name: "divided", from, type: "float", transforms: [{ op: "scale", div: 2 }] }),
+        field({ id: `fld_04DEC${suffix}4`, name: "implicit", from, type: "float" }),
+      ],
+      sampleExpect: { cast: 0.5, multiplied: 1, divided: 0.25, implicit: 0.5 },
+    });
+    for (const [label, raw, value] of [
+      ["unsigned", ".5", 0.5],
+      ["signed_exponent", "-.5E+2", -50],
+      ["positive_exponent", "+.5e-2", 0.005],
+      ["bare_dot", ".", null],
+      ["missing_mantissa", ".e2", null],
+      ["missing_exponent_digits", ".5e+", null],
+    ]) {
+      const mismatch = parseErr("type_mismatch");
+      vectors.push(vec({
+        id: `vec_tr_decimal_${source}_${label}`,
+        description: `${source} numeric-string cast and scale with leading-dot grammar; implicit float still rejects strings: ${label}`,
+        tags: ["transform:cast", "cast:float", "transform:scale", "type:float",
+          "boundary:leading_dot", "boundary:strict_numeric_scale", "parse_error",
+          ...(value === null ? [] : ["ieee754"])],
+        spec,
+        input: input(raw),
+        expected: match({
+          cast: value === null ? parseErr("cast_failed") : okFloat(value),
+          multiplied: value === null ? mismatch : okFloat(value * 2),
+          divided: value === null ? mismatch : okFloat(value / 2),
+          implicit: mismatch,
+        }),
+      }));
+    }
+  }
+
+  // Exact decimal unix_s uses the same leading-dot mantissa grammar without
+  // passing through binary64.
+  const unixLeadingDotRestSpec = ptSpec("unix_s", "0028", "0.5", 500);
+  const unixLeadingDotFloatSpec = vectors.find(
+    (v) => v.id === "vec_tr_parse_time_unix_s_float_hole_exact_decimal_023"
+  ).spec;
+  for (const [label, spec, raw, expected] of [
+    ["rest_unsigned", unixLeadingDotRestSpec, ".5", okTs(500)],
+    ["rest_signed_exponent", unixLeadingDotRestSpec, "+.5e-2", okTs(5)],
+    ["float_exact_negative", unixLeadingDotFloatSpec, "-.00199999999999999999", okTs(-1)],
+    ["rest_bare_dot", unixLeadingDotRestSpec, ".", parseErr("invalid_time")],
+    ["rest_missing_mantissa", unixLeadingDotRestSpec, ".e2", parseErr("invalid_time")],
+    ["rest_missing_exponent_digits", unixLeadingDotRestSpec, ".5e+", parseErr("invalid_time")],
+    ["rest_trailing_decimal", unixLeadingDotRestSpec, "1.", parseErr("invalid_time")],
+    ["rest_integer_part_control", unixLeadingDotRestSpec, "-0.00199999999999999999", okTs(-1)],
+  ]) {
+    vectors.push(vec({
+      id: `vec_tr_parse_time_unix_s_leading_dot_${label}`,
+      description: `Exact decimal unix_s mantissa grammar: ${label}`,
+      tags: ["transform:parse_time", "parse_time:unix_s", "type:timestamp",
+        "boundary:leading_dot", "ambiguity:unix_s_exact_decimal",
+        ...(expected.status === "parse_error" ? ["parse_error"] : [])],
+      spec,
+      input: textInput(`ts=${raw}`),
+      expected: match({ ts: expected }),
+    }));
+  }
+
+  // unit, like scale, explicitly converts strict numeric strings. Exercise
+  // all four ratio paths and integer finalization without allowing implicit
+  // structured string-to-number coercion.
+  for (const [source, suffix, from, makeSpec, input] of [
+    ["object", "OBJ", { path: "value" }, (opts) => objectSpec({
+      ...opts, shape: ["value"], sampleObject: { value: 4 },
+    }), (value) => objectInput({ value })],
+    ["args", "ARG", { arg: 0 }, (opts) => argsSpec({
+      ...opts, strings: ["v=", ""], sampleArgs: [4],
+    }), (value) => argsInput(["v=", ""], [value])],
+  ]) {
+    const unitField = (id, name, fromUnit, toUnit, type = "float") =>
+      field({ id: `fld_04UNIT${suffix}${id}`, name, from, type,
+        transforms: [{ op: "unit", from: fromUnit, to: toUnit }] });
+    const spec = makeSpec({
+      template: `tpl_04UNIT${suffix}`,
+      event: "test.transform.unit_numeric_string",
+      fields: [
+        unitField(1, "identity", "ms", "ms"),
+        unitField(2, "multiplied", "s", "ms"),
+        unitField(3, "divided", "ms", "s"),
+        unitField(4, "cross_base", "KiB", "KB"),
+        unitField(5, "integer", "s", "ms", "int"),
+        field({ id: `fld_04UNIT${suffix}6`, name: "implicit_float", from, type: "float" }),
+        field({ id: `fld_04UNIT${suffix}7`, name: "implicit_int", from, type: "int" }),
+      ],
+      sampleExpect: { identity: 4, multiplied: 4000, divided: 4 / 1000,
+        cross_base: (4 * 128) / 125, integer: 4000, implicit_float: 4, implicit_int: 4 },
+    });
+    for (const [label, raw, num] of [
+      ["integer_string", "4", 4],
+      ["leading_dot", ".5", 0.5],
+      ["signed_exponent", "-.5E+2", -50],
+      ["numeric_control", 4, 4],
+      ["bare_dot", ".", null],
+      ["trailing_decimal", "19.", null],
+      ["missing_exponent_digits", ".5e+", null],
+      ["whitespace", " .5", null],
+      ["hex", "0x10", null],
+      ["empty", "", null],
+      ["boolean", true, null],
+      ["array", [4], null],
+    ]) {
+      const mismatch = parseErr("type_mismatch");
+      const valid = num !== null;
+      const numeric = typeof raw === "number";
+      vectors.push(vec({
+        id: `vec_tr_unit_strict_numeric_${source}_${label}`,
+        description: `${source} unit accepts only strict numeric strings, without implicit coercion: ${label}`,
+        tags: ["transform:unit", "type:float", "type:int", "boundary:strict_numeric_unit",
+          ...(valid ? ["ieee754"] : []), ...(numeric ? [] : ["parse_error"])],
+        spec,
+        input: input(raw),
+        expected: match({
+          identity: valid ? okFloat(num) : mismatch,
+          multiplied: valid ? okFloat(num * 1000) : mismatch,
+          divided: valid ? okFloat(num / 1000) : mismatch,
+          cross_base: valid ? okFloat((num * 128) / 125) : mismatch,
+          integer: valid ? okInt(num * 1000) : mismatch,
+          implicit_float: numeric ? okFloat(raw) : mismatch,
+          implicit_int: numeric ? okInt(raw) : mismatch,
+        }),
+      }));
+    }
+  }
+
   return {
     suite: "04-transforms-core",
     description: "Golden conformance vectors covering cast, scale (IEEE-754 single-op bit patterns), unit (all time and byte units), parse_time (all 10 formats including exact decimal unix_s), lower (locale-independent UTF-8), and enum_map transforms.",

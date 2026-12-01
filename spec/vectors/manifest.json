@@ -8,18 +8,18 @@
     },
     "reference_ts_ms": 1795701600000
   },
-  "total_vectors": 535,
-  "sql_supported_count": 507,
+  "total_vectors": 747,
+  "sql_supported_count": 719,
   "sql_refused_count": 28,
   "suites": [
     {
       "suite": "01-holes-word-int-float",
       "file": "suites/01-holes-word-int-float.json",
       "description": "Golden conformance vectors covering word (including default class), int, and float hole classes with boundary values, overlapping literals, and overflow semantics.",
-      "count": 69,
-      "sql_supported_count": 69,
+      "count": 84,
+      "sql_supported_count": 84,
       "sql_refused_count": 0,
-      "sha256": "18b0f2ab0caff51a4e66d510642b153843d21157d4887bbe3dadded2406683ba"
+      "sha256": "a08a87bca31787c63f9db88f011a8174cecafb1c81aee10a1114de4aeb528f20"
     },
     {
       "suite": "02-holes-uuid-hex-ip-time",
@@ -34,19 +34,19 @@
       "suite": "03-holes-quoted-json-until-rest",
       "file": "suites/03-holes-quoted-json-until-rest.json",
       "description": "Golden conformance vectors covering quoted, json (with SQL refusal tags), until (before all literal kinds), and rest hole classes.",
-      "count": 65,
-      "sql_supported_count": 45,
+      "count": 102,
+      "sql_supported_count": 82,
       "sql_refused_count": 20,
-      "sha256": "2ab8c21188fac6eb5fff7c8a4febb5f4f65316a9f81a41753b8bed492acc8609"
+      "sha256": "23fa7c16cac59524568f36150ca50358a7e846ea36dd8322f9d5b0b179bed920"
     },
     {
       "suite": "04-transforms-core",
       "file": "suites/04-transforms-core.json",
       "description": "Golden conformance vectors covering cast, scale (IEEE-754 single-op bit patterns), unit (all time and byte units), parse_time (all 10 formats including exact decimal unix_s), lower (locale-independent UTF-8), and enum_map transforms.",
-      "count": 115,
-      "sql_supported_count": 115,
+      "count": 192,
+      "sql_supported_count": 192,
       "sql_refused_count": 0,
-      "sha256": "81658501be403a59bb72390f42aac4d78394677e6b56ecb834718a4d389da5e7"
+      "sha256": "9a817a875d28e96697539a648b3a34ba5d1ee18f3fe44f56ae8c4e0d89a8ce40"
     },
     {
       "suite": "05-transforms-privacy-and-redaction",
@@ -70,10 +70,19 @@
       "suite": "07-boundaries-unicode-adjacent-large",
       "file": "suites/07-boundaries-unicode-adjacent-large.json",
       "description": "Golden conformance vectors covering canonical order.paid example, adjacent holes, UTF-8 non-ASCII cases (U+00A0, U+3000, combining marks, emoji), 64 KiB boundary records, and multi-field isolation.",
-      "count": 48,
-      "sql_supported_count": 45,
+      "count": 57,
+      "sql_supported_count": 54,
       "sql_refused_count": 3,
-      "sha256": "6a6a5f00a489d21df331fb0ea4c88c916299985bc9f1da191adbb1233c5074c5"
+      "sha256": "a739037cc89029e6e5d089612361717765460a4578a4afac7ef38448be8fc3b9"
+    },
+    {
+      "suite": "08-structured-int64",
+      "file": "suites/08-structured-int64.json",
+      "description": "Exact typed structured Int64 inputs and expectations; explicit binary64 conversion boundaries",
+      "count": 74,
+      "sql_supported_count": 74,
+      "sql_refused_count": 0,
+      "sha256": "f308506ff00d328ed4755a68647f06ed1b42c7cbd4c7c9d6afe4b2d6eedce65f"
     }
   ]
 }

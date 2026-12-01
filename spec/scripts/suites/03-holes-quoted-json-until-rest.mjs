@@ -684,6 +684,115 @@ export function buildSuite03() {
     })
   );
 
+  // Quotes accept the existing escape repertoire, not arbitrary backslash
+  // sequences. Invalid escape syntax prevents the entire record matching.
+  vectors.push(
+    vec({
+      id: "vec_hole_quoted_double_escaped_apos",
+      description: "double-quoted hole accepts an escaped apostrophe as well as a literal apostrophe",
+      tags: ["hole:quoted", "boundary:strict_quoted_escape", "ambiguity:quoted_unquote"],
+      spec: quotedSpec,
+      input: textInput("msg=\"it\\'s fine\""),
+      expected: match({ msg: okStr("it's fine") }),
+    }),
+    vec({
+      id: "vec_hole_quoted_valid_json_escapes",
+      description: "quoted hole preserves valid slash, backspace, form feed, and four-digit Unicode escapes",
+      tags: ["hole:quoted", "boundary:strict_quoted_escape", "ambiguity:quoted_unquote"],
+      spec: quotedSpec,
+      input: textInput('msg="\\/\\b\\f\\u00e9\\u4E2D"'),
+      expected: match({ msg: okStr("/\b\fé中") }),
+    }),
+    vec({
+      id: "vec_hole_quoted_single_valid_mixed_escapes",
+      description: "single-quoted hole accepts escaped double quote, apostrophe, and Unicode together",
+      tags: ["hole:quoted", "boundary:strict_quoted_escape", "ambiguity:quoted_unquote"],
+      spec: quotedSpec,
+      input: textInput("msg='\\\"it\\'s\\u0021\\\"'"),
+      expected: match({ msg: okStr("\"it's!\"") }),
+    }),
+    vec({
+      id: "vec_hole_quoted_double_reject_unknown_escape",
+      description: "balanced double-quoted hole rejects an unknown backslash escape",
+      tags: ["hole:quoted", "boundary:strict_quoted_escape", "no_match"],
+      spec: quotedSpec,
+      input: textInput('msg="bad\\q"'),
+      expected: noMatch(),
+    }),
+    vec({
+      id: "vec_hole_quoted_single_reject_unknown_escape",
+      description: "balanced single-quoted hole rejects an unknown backslash escape",
+      tags: ["hole:quoted", "boundary:strict_quoted_escape", "no_match"],
+      spec: quotedSpec,
+      input: textInput("msg='bad\\q'"),
+      expected: noMatch(),
+    }),
+    vec({
+      id: "vec_hole_quoted_double_reject_nonhex_unicode",
+      description: "quoted hole rejects a Unicode escape containing a nonhex character",
+      tags: ["hole:quoted", "boundary:strict_quoted_escape", "no_match"],
+      spec: quotedSpec,
+      input: textInput('msg="bad\\u12G4"'),
+      expected: noMatch(),
+    }),
+    vec({
+      id: "vec_hole_quoted_single_reject_short_unicode",
+      description: "quoted hole rejects a Unicode escape with fewer than four hex digits",
+      tags: ["hole:quoted", "boundary:strict_quoted_escape", "no_match"],
+      spec: quotedSpec,
+      input: textInput("msg='bad\\u123'"),
+      expected: noMatch(),
+    }),
+    vec({
+      id: "vec_hole_quoted_reject_unknown_escape_before_literal",
+      description: "invalid quoted escape prevents matching even with a valid following literal and int hole",
+      tags: ["hole:quoted", "boundary:strict_quoted_escape", "no_match"],
+      spec: quotedNextLitSpec,
+      input: textInput('msg="bad\\q" paid 42'),
+      expected: noMatch(),
+    })
+  );
+
+  // Test escaped UTF-16 code units, rather than placing invalid Unicode
+  // scalars in the JSON transport envelope itself. Both quote styles must
+  // reject raw C0 controls and preserve their escaped counterparts.
+  for (const [style, quote] of [["double", '"'], ["single", "'"]]) {
+    for (const [label, body, decoded] of [
+      ["valid_pairs", "\\uD83d\\uDE00\\uD800\\udc00\\uDBFF\\uDFFF", "😀\u{10000}\u{10FFFF}"],
+      ["escaped_controls_and_apos", "\\u0000\\n\\r\\t\\b\\f\\u001f\\'", "\u0000\n\r\t\b\f\u001f'"],
+      ["raw_unicode", "😀é", "😀é"],
+      ["lone_high", "\\uD800", null],
+      ["lone_low", "\\uDFFF", null],
+      ["reversed_pair", "\\uDC00\\uD800", null],
+      ["high_then_high", "\\uD800\\uDBFF", null],
+      ["high_then_bmp", "\\uD800\\u0041", null],
+      ["separated_pair", "\\uD800x\\uDC00", null],
+      ["malformed_low", "\\uD800\\uDC0G", null],
+      ["raw_lf", "a\nb", null],
+      ["raw_tab", "a\tb", null],
+      ["raw_nul", "a\u0000b", null],
+      ["raw_other_control", "a\u001fb", null],
+    ]) {
+      vectors.push(vec({
+        id: `vec_hole_quoted_${style}_unicode_${label}`,
+        description: `${style}-quoted hole: ${label.replaceAll("_", " ")}`,
+        tags: ["hole:quoted", "boundary:strict_quoted_escape", "boundary:quoted_unicode",
+          decoded === null ? "no_match" : "ambiguity:quoted_unquote"],
+        spec: quotedSpec,
+        input: textInput(`msg=${quote}${body}${quote}`),
+        expected: decoded === null ? noMatch() : match({ msg: okStr(decoded) }),
+      }));
+    }
+  }
+  vectors.push(vec({
+    id: "vec_hole_quoted_reject_lone_high_before_literal",
+    description: "unpaired escaped high surrogate prevents matching before a valid literal and int hole",
+    tags: ["hole:quoted", "boundary:strict_quoted_escape", "boundary:quoted_unicode", "no_match"],
+    spec: quotedNextLitSpec,
+    input: textInput('msg="\\uD800" paid 42'),
+    expected: noMatch(),
+  }));
+
   return {
     suite: "03-holes-quoted-json-until-rest",
     description: "Golden conformance vectors covering quoted, json (with SQL refusal tags), until (before all literal kinds), and rest hole classes.",

@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_CONTEXT } from "./lib/vector-builders.mjs";
+import { DEFAULT_CONTEXT, stringifyVectorDocument } from "./lib/vector-builders.mjs";
 import { buildSuite01 } from "./suites/01-holes-word-int-float.mjs";
 import { buildSuite02 } from "./suites/02-holes-uuid-hex-ip-time.mjs";
 import { buildSuite03 } from "./suites/03-holes-quoted-json-until-rest.mjs";
@@ -11,6 +11,7 @@ import { buildSuite04 } from "./suites/04-transforms-core.mjs";
 import { buildSuite05 } from "./suites/05-transforms-privacy-and-redaction.mjs";
 import { buildSuite06 } from "./suites/06-matchers-object-and-args.mjs";
 import { buildSuite07 } from "./suites/07-boundaries-unicode-adjacent-large.mjs";
+import { buildSuite08 } from "./suites/08-structured-int64.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const VECTORS_DIR = path.resolve(__dirname, "..", "vectors");
@@ -30,6 +31,7 @@ export function buildAllArtifacts() {
     buildSuite05,
     buildSuite06,
     buildSuite07,
+    buildSuite08,
   ];
 
   const suiteFiles = [];
@@ -47,7 +49,7 @@ export function buildAllArtifacts() {
       context: DEFAULT_CONTEXT,
       vectors: raw.vectors,
     };
-    const jsonText = `${JSON.stringify(doc, null, 2)}\n`;
+    const jsonText = `${stringifyVectorDocument(doc)}\n`;
     const relFile = `suites/${raw.suite}.json`;
     const absPath = path.join(VECTORS_DIR, relFile);
 

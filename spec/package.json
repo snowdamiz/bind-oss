@@ -10,7 +10,7 @@
     "validate:vectors": "node scripts/validate-vectors.mjs",
     "build:vectors": "node scripts/build-vectors.mjs",
     "check:vectors": "node scripts/build-vectors.mjs --check",
-    "test": "node --test test/schemas.test.mjs test/vectors.test.mjs"
+    "test": "node --test test/schemas.test.mjs test/vectors.test.mjs test/structured-int64.test.mjs"
   },
   "devDependencies": {
     "ajv": "^8.17.1",
