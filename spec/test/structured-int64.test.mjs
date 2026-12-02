@@ -266,3 +266,41 @@ it("fails exact Int64 conversion at the intermediate cast, even for a non-int ou
     }
   }
 });
+
+it("keeps exact JSON numeric scalar casts, arithmetic and textual transforms distinct", () => {
+  const v = suite.vectors.find((v) => v.id === "vec_structured_json_object_above_safe");
+  const json = { op: "cast", to: "json" };
+  const fields = [
+    ["int", "int", [json]],
+    ["bool", "bool", [json, { op: "cast", to: "bool" }]],
+    ["float", "float", [json]],
+    ["scaled", "float", [json, { op: "scale", mul: 2 }]],
+    ["unit", "float", [json, { op: "unit", from: "s", to: "ms" }]],
+    ["seconds", "timestamp", [json, { op: "parse_time", format: "unix_s" }]],
+    ["millis", "timestamp", [json, { op: "parse_time", format: "unix_ms" }]],
+    ["lower", "string", [json, { op: "lower" }]],
+    ["enum", "enum", [json, { op: "enum_map", map: { "[object Object]": "wrong" }, default: "wrong" }]],
+    ["text", "string", [json, { op: "cast", to: "string" }]],
+    ["mask", "string", [json, { op: "mask", kind: "redacted" }]],
+    ["drop", "string", [json, { op: "drop" }]],
+  ].map(([name, type, transforms], i) => ({ ...v.spec.fields[0], id: "fld_exactroute" + i, name, type, transforms }));
+  const declaration = { ...v.spec, fields };
+  const err = (code) => ({ status: "parse_error", code });
+  const ok = (type, value) => ({ status: "ok", type, value });
+  const token = "1.001000000000000000001";
+  const input = parseJsonWithNumberSources('{"kind":"object","object":{"payload":{"v":' + token + '}}}');
+  const actual = evaluateVector(declaration, input, suite.context);
+  assert.deepEqual(actual.fields, {
+    int: err("type_mismatch"), bool: err("cast_failed"),
+    float: ok("float", "3ff004189374bc6a"),
+    scaled: ok("float", "400004189374bc6a"),
+    unit: ok("float", "408f47ffffffffff"),
+    seconds: ok("timestamp", 1001), millis: err("invalid_time"),
+    lower: err("type_mismatch"), enum: err("type_mismatch"),
+    text: ok("string", token), mask: { status: "redacted", token: "<redacted>" }, drop: { status: "dropped" },
+  });
+  for (const number of ["1", "9007199254740993", "1e23"]) {
+    const input = parseJsonWithNumberSources('{"kind":"object","object":{"payload":{"v":' + number + '}}}');
+    assert.deepEqual(evaluateVector(declaration, input, suite.context).fields.enum, err("type_mismatch"), number);
+  }
+});

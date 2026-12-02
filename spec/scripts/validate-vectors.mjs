@@ -1245,6 +1245,12 @@ function evaluateField(field, extracted, context) {
       }
 
       case "enum_map": {
+        // A JSON numeric scalar is not text. In particular, a decimal wrapper
+        // must never become an accidental "[object Object]" enum key.
+        if (curKind === "json" &&
+            (typeof cur === "number" || typeof cur === "bigint" || cur instanceof ExactDecimal)) {
+          return { status: "parse_error", code: "type_mismatch" };
+        }
         const key = typeof cur === "string" ? cur : String(cur);
         if (Object.prototype.hasOwnProperty.call(tr.map, key)) {
           cur = tr.map[key];
