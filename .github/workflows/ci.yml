@@ -60,3 +60,7 @@ jobs:
       - run: npm run typecheck
       - name: Run runtime regressions and golden vectors
         run: npm test
+      - name: Run shared differential core tests
+        run: LC_ALL=C python3 -B -m unittest discover -s ../spec/differential -v
+      - name: Compare compiled TypeScript CLI against golden and constructed expectations
+        run: LC_ALL=C python3 -B ../spec/differential/check_ts.py

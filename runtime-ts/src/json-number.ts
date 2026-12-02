@@ -81,9 +81,11 @@ export function canonicalNumberToken(token: string): string {
  */
 export class ExactJsonNumber {
   readonly #token: string;
+  readonly #sourceToken: string;
 
   constructor(token: string) {
     this.#token = canonicalNumberToken(token);
+    this.#sourceToken = token;
     Object.freeze(this);
   }
 
@@ -91,14 +93,21 @@ export class ExactJsonNumber {
 
   static tokenOf(value: ExactJsonNumber): string { return value.#token; }
 
+  static sourceTokenOf(value: ExactJsonNumber): string { return value.#sourceToken; }
+
   toJSON(): never {
     throw new TypeError("Use stringifyVectorJson for exact JSON numbers");
   }
 }
 
-function exactNumber(token: string): number | bigint | ExactJsonNumber {
+function exactNumber(token: string, preserveSpelling: boolean): number | bigint | ExactJsonNumber {
   const n = Number(token);
   const canonical = canonicalNumberToken(token);
+  // Numeric equality and source spelling are separate. Ordinary public
+  // parseExactJson keeps its native number/BigInt representation; the
+  // parser pipeline retains an exact wrapper when a cast can observe
+  // a different original spelling.
+  if (preserveSpelling && token !== canonical) return new ExactJsonNumber(token);
   // Shortest decimal serialization can spell an integer other than the one
   // represented by binary64. A native integer must satisfy both identities.
   if (Number.isFinite(n) && canonical === (Object.is(n, -0) ? "-0" : String(n)) &&
@@ -201,8 +210,8 @@ export function numberSource(owner: object, key: string | number, value: unknown
  * invalidates its source; an equal binary64 replacement is indistinguishable.
  * Return existing objects if not sourced.
  */
-export function exactJsonValue(value: unknown, source?: string): unknown {
-  if (source !== undefined && typeof value === "number") return exactNumber(source);
+export function exactJsonValue(value: unknown, source?: string, preserveSpelling = false): unknown {
+  if (source !== undefined && typeof value === "number") return exactNumber(source, preserveSpelling);
   if (!isContainer(value) || !sources.has(value)) return value;
   const copy = (node: Container): Container =>
     Array.isArray(node) ? [...node] : { ...node };
@@ -217,7 +226,7 @@ export function exactJsonValue(value: unknown, source?: string): unknown {
       const child = member(node, key);
       const token = numberSource(node, key, child);
       if (token !== undefined) {
-        setMember(target, key, exactNumber(token));
+        setMember(target, key, exactNumber(token, preserveSpelling));
       } else if (isContainer(child) && sources.has(child)) {
         let next = copies.get(child);
         if (next === undefined) {
@@ -236,7 +245,16 @@ export function exactJsonValue(value: unknown, source?: string): unknown {
  * values. Use the ordinary parser API for already decoded JS numbers.
  */
 export function parseExactJson(raw: string): JsonValue {
+  return parseJsonValue(raw, false);
+}
+
+/** A JSON capture can later be string-cast, so retain its numeric spelling. */
+export function parseSourceJson(raw: string): JsonValue {
+  return parseJsonValue(raw, true);
+}
+
+function parseJsonValue(raw: string, preserveSpelling: boolean): JsonValue {
   const { value, rootNumber } = parseJsonWithNumberSources(raw);
   // The validated JSON tree plus exact numeric leaves is a JsonValue.
-  return exactJsonValue(value, rootNumber) as JsonValue;
+  return exactJsonValue(value, rootNumber, preserveSpelling) as JsonValue;
 }

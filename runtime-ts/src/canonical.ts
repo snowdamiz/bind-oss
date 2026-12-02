@@ -51,6 +51,15 @@ type VectorSerializeTask =
  * `bigint` and ExactJsonNumber values as exact unquoted RFC 8259 numeric literals for Node 20 compatibility.
  */
 export function stringifyVectorJson(value: unknown, pretty = false): string {
+  return stringifyJson(value, pretty, false);
+}
+
+/** JSON-to-string casts preserve numeric source lexemes, unlike canonical vector output. */
+export function stringifySourceJson(value: JsonValue): string {
+  return stringifyJson(value, false, true);
+}
+
+function stringifyJson(value: unknown, pretty: boolean, preserveSpelling: boolean): string {
   if (!isSerializableVectorValue(value)) {
     return "null";
   }
@@ -90,7 +99,7 @@ export function stringifyVectorJson(value: unknown, pretty = false): string {
     }
 
     if (v instanceof ExactJsonNumber) {
-      out.push(ExactJsonNumber.tokenOf(v));
+      out.push(preserveSpelling ? ExactJsonNumber.sourceTokenOf(v) : ExactJsonNumber.tokenOf(v));
       continue;
     }
 

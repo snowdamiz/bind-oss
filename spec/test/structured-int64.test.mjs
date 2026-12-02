@@ -5,9 +5,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { buildAllArtifacts, VECTORS_DIR } from "../scripts/build-vectors.mjs";
+import { canonicalFloatText } from "../scripts/lib/float-text.mjs";
 import {
   isJsonNumberToken,
   exactStructuredJson,
+  exactDecimalIdentity,
+  exactJsonText,
   exactJsonInt64,
   numberSource,
   parseJsonWithNumberSources,
@@ -207,7 +210,9 @@ it("evaluates schema-valid exact numeric casts including JSON-to-string chains",
       return validateVectorSuiteDocument(document, validator);
     };
     assert.deepEqual(check("1.000000000000000000001", "1.000000000000000000001"), [], kind);
-    assert.deepEqual(check("1000000000000000000001e-21", "1.000000000000000000001"), [], kind);
+    assert.deepEqual(check("1000000000000000000001e-21", "1000000000000000000001e-21"), [], kind);
+    assert.ok(check("1000000000000000000001e-21", "1.000000000000000000001")
+      .some((e) => e.includes("reference evaluator mismatch")), kind);
     assert.deepEqual(check("1e-400", "1e-400"), [], kind);
     for (const wrong of ["1", "[object Object]"]) {
       assert.ok(check("1.000000000000000000001", wrong).some((e) => e.includes("reference evaluator mismatch")), kind);
@@ -343,5 +348,152 @@ it("does not promote nonnumeric JSON scalars to typed bool/text in numeric or re
       assert.ok(errors.some((e) => e.includes("reference evaluator mismatch")), wrong.id + " " + route);
       assert.ok(errors.some((e) => e.includes("spec.tests[0] expectation mismatch")), wrong.id + " " + route);
     }
+  }
+});
+
+it("dispatches hash and bool by the JSON tag, not the decoded JavaScript type", () => {
+  const cast = { op: "cast", to: "json" };
+  const hash = { op: "hash", kind: "user" };
+  const from = { arg: 0 };
+  const fields = [
+    ["direct", "string", [hash]],
+    ["wrapped", "string", [cast, hash]],
+    ["repeated", "string", [cast, cast, hash, { op: "hash", kind: "other" }]],
+    ["bool", "bool", [cast]],
+  ].map(([name, type, transforms], i) => ({
+    id: "fld_jsonscalar" + i, name, type, transforms, from, semantic: "unknown",
+  }));
+  const spec = {
+    spec_version: 1, template: "tpl_jsonscalarref", event: "review.json_scalar",
+    version: 1, status: "active", origin: "agent", source: { kind: "mined" },
+    match: { kind: "args", strings: ["", ""] }, fields, tests: [],
+  };
+  const error = { status: "parse_error", code: "type_mismatch" };
+  const string = (value) => ({ status: "ok", type: "string", value });
+  const bool = (value) => ({ status: "ok", type: "bool", value });
+  // HMAC tags are literal results for the public fixture keys over the
+  // authored preimages "1", "0", "42", and "true".
+  const one = string("<user:ce978329cde5f9d2>");
+  const zero = string("<user:787751a3bfc98f2d>");
+  const fortyTwo = string("<user:b8fc0352137b130d>");
+  const truth = string("<user:7ea9adeda763ad4f>");
+  for (const [raw, direct, wrapped, wantedBool] of [
+    ["1.00", one, one, bool(true)],
+    ["1.000000000000000000001", one, one, error],
+    ["-0.0", zero, zero, bool(false)],
+    ["4.2e1", fortyTwo, fortyTwo, error],
+    ["true", truth, truth, error],
+    ['"\\"1\\""', string("<user:0442c81525a3e6f2>"), error, error],
+    ["1e309", error, error, error],
+  ]) {
+    const input = parseJsonWithNumberSources(`{"kind":"args","strings":["",""],"args":[${raw}]}`);
+    assert.deepEqual(evaluateVector(spec, input, suite.context), {
+      matched: true, fields: { direct, wrapped, repeated: wrapped, bool: wantedBool },
+    }, raw);
+  }
+});
+
+it("rejects tampered JSON scalar hash and rounded bool golden expectations", () => {
+  const source = fs.readFileSync(path.join(VECTORS_DIR, "suites/09-json-scalar-consumers.json"), "utf8");
+  const document = parseJsonWithNumberSources(source);
+  assert.deepEqual(validateVectorSuiteDocument(document, validator), []);
+  for (const [suffix, field, wrong] of [
+    ["quoted_number", "json_hash", { status: "ok", type: "string", value: "<user:ce978329cde5f9d2>" }],
+    ["fraction_rounds_to_one", "json_bool", { status: "ok", type: "bool", value: true }],
+  ]) {
+    const vector = parseJsonWithNumberSources(source).vectors.find((v) =>
+      v.id === "vec_json_consumer_args_" + suffix);
+    vector.expected.fields[field] = wrong;
+    const errors = validateVectorSuiteDocument({ ...document, vectors: [vector] }, validator);
+    assert.ok(errors.some((e) => e.includes("reference evaluator mismatch")), suffix);
+  }
+});
+
+it("does not round a leading direct JSON bool cast or recover exact digits after float", () => {
+  const cast = (to) => ({ op: "cast", to });
+  const hash = { op: "hash", kind: "user" };
+  const spec = {
+    match: { kind: "args", strings: ["", ""] },
+    fields: [
+      { name: "direct", type: "bool", from: { arg: 0 }, transforms: [cast("bool")] },
+      { name: "hashed_bool", type: "string", from: { arg: 0 },
+        transforms: [cast("bool"), cast("json"), hash] },
+      { name: "from_float", type: "bool", from: { arg: 0 },
+        transforms: [cast("json"), cast("float"), cast("json")] },
+    ],
+  };
+  const rejected = { status: "parse_error", code: "cast_failed" };
+  for (const [token, represented] of [["1.000000000000000000001", true], ["1e-400", false]]) {
+    const input = parseJsonWithNumberSources(`{"kind":"args","strings":["",""],"args":[${token}]}`);
+    assert.deepEqual(evaluateVector(spec, input, suite.context), {
+      matched: true, fields: {
+        direct: rejected, hashed_bool: rejected, from_float: { status: "ok", type: "bool", value: represented },
+      },
+    });
+  }
+  const input = parseJsonWithNumberSources('{"kind":"args","strings":["",""],"args":[1.00]}');
+  assert.deepEqual(evaluateVector(spec, input, suite.context), {
+    matched: true, fields: {
+      direct: { status: "ok", type: "bool", value: true },
+      hashed_bool: { status: "ok", type: "string", value: "<user:7ea9adeda763ad4f>" },
+      from_float: { status: "ok", type: "bool", value: true },
+    },
+  });
+});
+
+it("reference binary64 text preserves midpoint, neighbors, signs, and notation boundaries", () => {
+  for (const [bits, expected] of [
+    ["430c6bf526340001", "1000000000000000.1"],
+    ["430c6bf526340002", "1000000000000000.3"],
+    ["430c6bf526340003", "1000000000000000.4"],
+    ["430c6bf526340006", "1000000000000000.8"],
+    ["c30c6bf526340002", "-1000000000000000.3"],
+    ["3e60000000000000", "2.9802322387695313e-8"],
+    ["be60000000000000", "-2.9802322387695313e-8"],
+    ["0000000000000001", "5e-324"],
+    ["8000000000000001", "-5e-324"],
+    ["000fffffffffffff", "2.225073858507201e-308"],
+    ["0010000000000000", "2.2250738585072014e-308"],
+    ["7fefffffffffffff", "1.7976931348623157e+308"],
+    ["8000000000000000", "0"],
+  ]) {
+    const n = Buffer.from(bits, "hex").readDoubleBE();
+    assert.equal(canonicalFloatText(n), expected, bits);
+    assert.equal(Number(expected) === n, true, bits);
+  }
+  for (const [n, text] of [[1e-7, "1e-7"], [1e-6, "0.000001"], [1e20, "100000000000000000000"], [1e21, "1e+21"]]) {
+    assert.equal(canonicalFloatText(n), text);
+  }
+  for (const n of [Infinity, -Infinity, NaN]) assert.throws(() => canonicalFloatText(n), RangeError);
+});
+
+it("lexical number spelling remains independent of reference exact numeric equality", () => {
+  for (const [source, normalized] of [
+    ["1.00", "1"], ["-0.0", "-0"], ["4.2e1", "42"], ["1e-6", "0.000001"],
+    ["1e21", "1e+21"], ["1000000000000000.2500", "1000000000000000.25"],
+  ]) {
+    const lexical = exactStructuredJson(Number(source), source, true);
+    const ordinary = exactStructuredJson(Number(normalized), normalized);
+    assert.equal(exactJsonText(lexical), source);
+    assert.equal(exactDecimalIdentity(lexical), exactDecimalIdentity(ordinary), source);
+  }
+  const raw = '{"n":[1.00,-0.0,4.2e1,1e-6,1e21]}';
+  assert.equal(exactJsonText(exactStructuredJson(parseJsonWithNumberSources(raw), undefined, true)), raw);
+  assert.equal(exactStructuredJson(1, "1.00"), 1);
+});
+
+it("rejects both tie-to-even hash and normalized spelling as false golden expectations", () => {
+  const raw = fs.readFileSync(path.join(VECTORS_DIR, "suites/10-float-text-and-json-spelling.json"), "utf8");
+  const doc = parseJsonWithNumberSources(raw);
+  assert.deepEqual(validateVectorSuiteDocument(doc, validator), []);
+  for (const [suffix, name, wrong] of [
+    ["tie", "json_hash", "<user:2235d8381bf0a0ff>"],
+    ["tie", "float_text", "1000000000000000.2"],
+    ["decimal_one", "json_text", "1"],
+  ]) {
+    const vector = parseJsonWithNumberSources(raw).vectors.find((v) => v.id === "vec_float_json_args_" + suffix);
+    vector.expected.fields[name] = { status: "ok", type: "string", value: wrong };
+    assert.ok(validateVectorSuiteDocument({ ...doc, vectors: [vector] }, validator)
+      .some((e) => e.includes("reference evaluator mismatch")), name);
   }
 });
