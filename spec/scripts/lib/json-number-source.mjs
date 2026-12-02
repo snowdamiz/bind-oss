@@ -146,11 +146,64 @@ export function exactDecimalIdentity(value) {
   return undefined;
 }
 
+function exactDecimalText(value) {
+  const identity = decimalIdentity(value.token);
+  if (identity === "0" || identity === "-0") return identity;
+  const [, coefficient, shift] = /^(-?[0-9]+)e(-?[0-9]+)$/.exec(identity);
+  const negative = coefficient.startsWith("-");
+  const digits = negative ? coefficient.slice(1) : coefficient;
+  const point = BigInt(shift) + BigInt(digits.length);
+  let text;
+  if (point > -6n && point <= 21n) {
+    const offset = Number(point);
+    if (offset <= 0) text = "0." + "0".repeat(-offset) + digits;
+    else if (offset >= digits.length) text = digits.padEnd(offset, "0");
+    else text = digits.slice(0, offset) + "." + digits.slice(offset);
+  } else {
+    const power = point - 1n;
+    text = digits[0] + (digits.length === 1 ? "" : "." + digits.slice(1)) +
+      "e" + (power >= 0n ? "+" : "") + power;
+  }
+  return (negative ? "-" : "") + text;
+}
+
+// Serialize reference JSON values without erasing exact numbers or using the
+// runtime's serializer. Iterative traversal also handles deeply nested fixtures.
+export function exactJsonText(root) {
+  const out = [];
+  const pending = [{ value: root }];
+  while (pending.length) {
+    const item = pending.pop();
+    if ("text" in item) {
+      out.push(item.text);
+      continue;
+    }
+    const value = item.value;
+    if (value instanceof ExactDecimal) out.push(exactDecimalText(value));
+    else if (typeof value === "bigint") out.push(value.toString());
+    else if (Object.is(value, -0)) out.push("-0");
+    else if (value === null || typeof value !== "object") out.push(JSON.stringify(value));
+    else {
+      const array = Array.isArray(value);
+      const entries = Object.entries(value);
+      out.push(array ? "[" : "{");
+      pending.push({ text: array ? "]" : "}" });
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const [key, child] = entries[i];
+        pending.push({ value: child });
+        if (!array) pending.push({ text: JSON.stringify(key) + ":" });
+        if (i > 0) pending.push({ text: "," });
+      }
+    }
+  }
+  return out.join("");
+}
+
 function exactStructuredNumber(value, source) {
   if (source === undefined) return value;
-  const exact = exactJsonInt64(source);
-  if (exact.kind === "int" && !Number.isSafeInteger(Number(exact.value))) return exact.value;
   if (exactDecimalIdentity(value) === decimalIdentity(source)) return value;
+  const exact = exactJsonInt64(source);
+  if (exact.kind === "int") return exact.value;
   // The JSON field is not an Int64 field. An integral value outside that
   // range is still a JSON number; retain its exact decimal representation.
   const identity = decimalIdentity(source);

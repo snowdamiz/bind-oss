@@ -7,7 +7,7 @@ import { inspect } from "node:util";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { SCHEMAS_DIR, SPEC_ROOT, formatAjvErrors } from "./validate.mjs";
-import { ExactDecimal, exactDecimalIdentity, exactStructuredJson, exactJsonInt64, numberSource, parseJsonWithNumberSources } from "./lib/json-number-source.mjs";
+import { ExactDecimal, exactDecimalIdentity, exactJsonText, exactStructuredJson, exactJsonInt64, numberSource, parseJsonWithNumberSources } from "./lib/json-number-source.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const VECTORS_DIR = path.join(SPEC_ROOT, "vectors");
@@ -1262,7 +1262,8 @@ function evaluateField(field, extracted, context) {
       case "cast": {
         switch (tr.to) {
           case "string":
-            cur = typeof cur === "bigint" ? cur.toString(10) : String(cur);
+            cur = curKind === "json" ? exactJsonText(cur) :
+              typeof cur === "bigint" ? cur.toString(10) : String(cur);
             curKind = "string";
             if (generatedTag !== null && cur !== generatedTag) {
               generatedTag = null;

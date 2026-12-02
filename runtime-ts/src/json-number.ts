@@ -74,7 +74,8 @@ export function canonicalNumberToken(token: string): string {
     "e" + (power >= 0n ? "+" : "") + power;
 }
 
-/** A validated decimal JSON number that cannot round-trip through a JS number.
+/** A validated exact decimal JSON number. The lossless parser uses this class
+ * when neither an ordinary number nor a bounded-size bigint preserves the value.
  * Use stringifyVectorJson to serialize it; ordinary JSON.stringify throws rather
  * than silently emitting a string, object, or rounded number.
  */
@@ -97,13 +98,10 @@ export class ExactJsonNumber {
 
 function exactNumber(token: string): number | bigint | ExactJsonNumber {
   const n = Number(token);
-  const integer = parseExactJsonInteger(token, 19);
-  if (integer.kind === "int" &&
-      (integer.value < BigInt(Number.MIN_SAFE_INTEGER) || integer.value > BigInt(Number.MAX_SAFE_INTEGER))) {
-    return integer.value;
-  }
   const canonical = canonicalNumberToken(token);
   if (Number.isFinite(n) && canonical === (Object.is(n, -0) ? "-0" : String(n))) return n;
+  const integer = parseExactJsonInteger(token, 19);
+  if (integer.kind === "int") return integer.value;
   return new ExactJsonNumber(canonical);
 }
 

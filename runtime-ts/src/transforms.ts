@@ -90,6 +90,7 @@ export type PipelineValue =
   | { readonly kind: "int"; readonly value: bigint }
   | { readonly kind: "float"; readonly value: number }
   | { readonly kind: "number"; readonly value: number }
+  | { readonly kind: "decimal"; readonly value: ExactJsonNumber }
   | { readonly kind: "bool"; readonly value: boolean }
   | { readonly kind: "timestamp"; readonly value: bigint }
   | { readonly kind: "json"; readonly value: JsonValue };
@@ -162,6 +163,12 @@ function toDouble(
       return Number.isFinite(val.value)
         ? { ok: true, value: val.value }
         : { ok: false, code: "FLOAT_OVERFLOW", message: "Non-finite float value" };
+    case "decimal": {
+      const n = Number(ExactJsonNumber.tokenOf(val.value));
+      return Number.isFinite(n)
+        ? { ok: true, value: n }
+        : { ok: false, code: "FLOAT_OVERFLOW", message: "JSON number overflows IEEE 754 double" };
+    }
     case "int":
     case "timestamp": {
       const n = Number(val.value);
@@ -195,6 +202,17 @@ function toDouble(
         message: `Expected numeric value, got ${val.kind}`,
       };
   }
+}
+
+function decimalInt64(value: ExactJsonNumber):
+  | { readonly ok: true; readonly value: bigint }
+  | { readonly ok: false; readonly code: "fractional" | "INT64_OVERFLOW" } {
+  const exact = parseExactJsonInteger(ExactJsonNumber.tokenOf(value), 19);
+  if (exact.kind === "fractional") return { ok: false, code: "fractional" };
+  if (exact.kind === "huge_int" || exact.value < INT64_MIN || exact.value > INT64_MAX) {
+    return { ok: false, code: "INT64_OVERFLOW" };
+  }
+  return { ok: true, value: exact.value };
 }
 
 function parseBoolString(str: string, extended: boolean): boolean | null {
@@ -456,6 +474,8 @@ function applySingleTransform(
           return { terminal: err("FLOAT_OVERFLOW", "Cannot hash non-finite number") };
         }
         hashInput = String(val.value);
+      } else if (val.kind === "decimal") {
+        hashInput = ExactJsonNumber.tokenOf(val.value);
       } else if (val.kind === "bool") {
         hashInput = val.value ? "true" : "false";
       } else {
@@ -608,6 +628,12 @@ function applySingleTransform(
             exactInt = val.value;
           } else if (val.kind === "number" && Number.isInteger(val.value)) {
             exactInt = BigInt(val.value);
+          } else if (val.kind === "decimal") {
+            const parsedInt = decimalInt64(val.value);
+            if (parsedInt.ok) exactInt = parsedInt.value;
+            else if (parsedInt.code === "INT64_OVERFLOW") {
+              return { terminal: err("INT64_OVERFLOW", "unit conversion overflows Int64") };
+            }
           } else if (val.kind === "text") {
             const parsedInt = parseStrictInt64(val.value);
             if (parsedInt.ok) exactInt = parsedInt.value;
@@ -664,6 +690,12 @@ function applySingleTransform(
         input = val.value;
       } else if (val.kind === "number" || val.kind === "float") {
         input = val.value;
+      } else if (val.kind === "decimal" && fmt === "unix_s") {
+        input = ExactJsonNumber.tokenOf(val.value);
+      } else if (val.kind === "decimal" && (fmt === "unix_ms" || fmt === "unix_us" || fmt === "unix_ns")) {
+        const exact = decimalInt64(val.value);
+        if (!exact.ok) return { terminal: err("INVALID_TIMESTAMP", "Expected an Int64 epoch") };
+        input = exact.value;
       } else {
         return {
           terminal: err(
@@ -701,6 +733,8 @@ function applySingleTransform(
                 return { terminal: err("FLOAT_OVERFLOW", "Cannot cast non-finite number to string") };
               }
               return { next: { kind: "string", value: String(val.value) } };
+            case "decimal":
+              return { next: { kind: "string", value: ExactJsonNumber.tokenOf(val.value) } };
             case "bool":
               return { next: { kind: "string", value: val.value ? "true" : "false" } };
             case "json":
@@ -716,6 +750,14 @@ function applySingleTransform(
                 return { terminal: err("INT64_OVERFLOW", "Integer overflows Int64") };
               }
               return { next: { kind: "int", value: val.value } };
+            case "decimal": {
+              const exact = decimalInt64(val.value);
+              if (!exact.ok) {
+                return { terminal: err(exact.code === "fractional" ? "CAST_FAILED" : exact.code,
+                  "JSON number cannot cast to Int64") };
+              }
+              return { next: { kind: "int", value: exact.value } };
+            }
             case "bool":
               return { next: { kind: "int", value: val.value ? 1n : 0n } };
             case "float":
@@ -780,6 +822,13 @@ function applySingleTransform(
               return {
                 terminal: err("CAST_FAILED", `Cannot cast number ${String(val.value)} to bool`),
               };
+            case "decimal": {
+              const exact = decimalInt64(val.value);
+              if (exact.ok && (exact.value === 0n || exact.value === 1n)) {
+                return { next: { kind: "bool", value: exact.value === 1n } };
+              }
+              return { terminal: err("CAST_FAILED", "JSON number is not exactly zero or one") };
+            }
             case "text":
             case "string": {
               const parsed = parseBoolString(val.value, true);
@@ -810,7 +859,7 @@ function applySingleTransform(
             }
             return { next: { kind: "json", value: parsed.value } };
           }
-          if (val.kind === "bool") {
+          if (val.kind === "bool" || val.kind === "decimal") {
             return { next: { kind: "json", value: val.value } };
           }
           if (val.kind === "float" || val.kind === "number") {
@@ -879,6 +928,12 @@ function finalizeFieldType(
     }
 
     case "int": {
+      if (val.kind === "decimal") {
+        const exact = decimalInt64(val.value);
+        if (!exact.ok) return err(exact.code === "fractional" ? "TYPE_MISMATCH_INT" : exact.code,
+          "JSON number cannot convert to int");
+        return { status: "ok", value: toSafeIntOrBigInt(exact.value), int64: exact.value };
+      }
       if (val.kind === "int" || val.kind === "timestamp") {
         if (val.value < INT64_MIN || val.value > INT64_MAX) {
           return err("INT64_OVERFLOW", "Integer value overflows Int64");
@@ -960,6 +1015,12 @@ function finalizeFieldType(
     }
 
     case "timestamp": {
+      if (val.kind === "decimal") {
+        const exact = decimalInt64(val.value);
+        if (!exact.ok) return err(exact.code === "fractional" ? "TYPE_MISMATCH_TIMESTAMP" : exact.code,
+          "JSON number cannot convert to timestamp");
+        return { status: "ok", value: toSafeIntOrBigInt(exact.value), int64: exact.value };
+      }
       if (val.kind === "timestamp" || val.kind === "int") {
         if (val.value < INT64_MIN || val.value > INT64_MAX) {
           return err("INT64_OVERFLOW", "Timestamp overflows Int64 ms");
@@ -1008,7 +1069,7 @@ function finalizeFieldType(
     }
 
     case "json": {
-      if (val.kind === "json") {
+      if (val.kind === "json" || val.kind === "decimal") {
         return { status: "ok", value: val.value };
       }
       if (val.kind === "text") {
@@ -1065,23 +1126,6 @@ export function evaluateFieldValue(
   const firstOp = transforms[0];
   const isDirectUnixS = firstOp?.op === "parse_time" && firstOp.format === "unix_s";
 
-  if (rawValue instanceof ExactJsonNumber) {
-    const entersJson = firstOp === undefined ? field.type === "json" : firstOp.op === "cast" && firstOp.to === "json";
-    const entersInt = firstOp === undefined ? field.type === "int" : firstOp.op === "cast" && firstOp.to === "int";
-    if (entersInt) {
-      const exact = parseExactJsonInteger(ExactJsonNumber.tokenOf(rawValue), 19);
-      if (exact.kind === "fractional") {
-        return err(firstOp === undefined ? "TYPE_MISMATCH_INT" : "CAST_FAILED", "JSON number is not an exact integer");
-      }
-      if (exact.kind === "huge_int" || exact.value < INT64_MIN || exact.value > INT64_MAX) {
-        return err("INT64_OVERFLOW", "JSON number overflows Int64");
-      }
-      rawValue = exact.value;
-    } else if (!entersJson) {
-      rawValue = Number(ExactJsonNumber.tokenOf(rawValue));
-    }
-  }
-
   let current: PipelineValue;
   if (typeof rawValue === "string") {
     const token = parseRedactionTokenString(rawValue) ?? parseInnerEdgeTokenString(rawValue);
@@ -1136,6 +1180,8 @@ export function evaluateFieldValue(
     }
   } else if (typeof rawValue === "boolean") {
     current = { kind: "bool", value: rawValue };
+  } else if (rawValue instanceof ExactJsonNumber) {
+    current = { kind: "decimal", value: rawValue };
   } else if (typeof rawValue === "bigint") {
     current = { kind: "int", value: rawValue };
   } else if (typeof rawValue === "number") {

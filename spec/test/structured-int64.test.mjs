@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { buildAllArtifacts, VECTORS_DIR } from "../scripts/build-vectors.mjs";
 import {
   isJsonNumberToken,
+  exactStructuredJson,
   exactJsonInt64,
   numberSource,
   parseJsonWithNumberSources,
@@ -93,7 +94,7 @@ describe("Structured Int64 source tokens", () => {
   it("validates the new shared suite (schemas, reference outputs and all embedded tests) deterministically", () => {
     const rebuilt = buildAllArtifacts().suiteFiles.find((f) => f.relFile === "suites/08-structured-int64.json");
     assert.equal(rebuilt.jsonText, suiteRaw);
-    assert.equal(suite.vectors.length, 84);
+    assert.equal(suite.vectors.length, 90);
     assert.deepEqual(validateVectorSuiteDocument(suite, validator), []);
   });
 
@@ -182,4 +183,41 @@ describe("Structured Int64 source tokens", () => {
       assert.ok(check("0", "9223372036854775808").some((e) => e.includes("spec.tests[0] expectation mismatch")));
     }
   });
+});
+
+it("evaluates schema-valid exact numeric casts including JSON-to-string chains", () => {
+  for (const kind of ["object", "args"]) {
+    const v = suite.vectors.find((v) => v.id === `vec_structured_json_${kind}_above_safe`);
+    const fields = [
+      { ...v.spec.fields[0], id: v.spec.fields[0].id + "j", name: "json_text", type: "string",
+        transforms: [{ op: "cast", to: "json" }, { op: "cast", to: "string" }] },
+    ];
+    const check = (source, text) => {
+      const number = rawNumber(source);
+      const sample = kind === "object" ? { object: { payload: { v: number } } } : { args: ["label", number] };
+      const expected = { matched: true, fields: {
+        json_text: { status: "ok", type: "string", value: text },
+      } };
+      const spec = { ...v.spec, fields, tests: [{ ...sample, expect: { json_text: text } }] };
+      const document = parseJsonWithNumberSources(stringifyVectorDocument({
+        ...suite, vectors: [{ ...v, spec, input: { ...v.input, ...sample }, expected }],
+      }));
+      return validateVectorSuiteDocument(document, validator);
+    };
+    assert.deepEqual(check("1.000000000000000000001", "1.000000000000000000001"), [], kind);
+    assert.deepEqual(check("1000000000000000000001e-21", "1.000000000000000000001"), [], kind);
+    assert.deepEqual(check("1e-400", "1e-400"), [], kind);
+    for (const wrong of ["1", "[object Object]"]) {
+      assert.ok(check("1.000000000000000000001", wrong).some((e) => e.includes("reference evaluator mismatch")), kind);
+    }
+  }
+});
+
+it("keeps round-trippable reference numbers native and wider numbers exact", () => {
+  for (const source of ["9007199254740992", "-9007199254740992", "90071992547409920e-1"]) {
+    const value = exactStructuredJson(Number(source), source);
+    assert.equal(typeof value, "number");
+    assert.equal(JSON.stringify(value), String(Number(source)));
+  }
+  assert.equal(exactStructuredJson(9007199254740992, "9007199254740993"), 9007199254740993n);
 });

@@ -374,3 +374,87 @@ it("keeps exact fractional JSON and typed binary64 inputs on distinct public con
     assert.equal(runVectorCases(cases).failed, passes ? 0 : 1, String(expected));
   }
 });
+
+it("retains native JSON serialization for decimal-round-trippable unsafe integers", () => {
+  const raw = '[9007199254740992,-9007199254740992,9007199254740993]';
+  const values = parseExactJson(raw);
+  assert.ok(Array.isArray(values));
+  assert.equal(values[0], 9007199254740992);
+  assert.equal(values[1], -9007199254740992);
+  assert.equal(JSON.stringify(values.slice(0, 2)), '[9007199254740992,-9007199254740992]');
+  assert.equal(values[2], 9007199254740993n);
+});
+
+it("converts exact numeric scalars only at the requested typed boundary", () => {
+  const fields = [
+    field("string", { arg: 0 }, "string", [{ op: "cast", to: "string" }]),
+    field("json_string", { arg: 0 }, "string", [{ op: "cast", to: "json" }, { op: "cast", to: "string" }]),
+    field("bool", { arg: 0 }, "bool", [{ op: "cast", to: "bool" }]),
+    field("int", { arg: 0 }, "int", [{ op: "cast", to: "int" }]),
+    field("float_bool", { arg: 0 }, "bool", [{ op: "cast", to: "float" }, { op: "cast", to: "bool" }]),
+    field("float_int", { arg: 0 }, "int", [{ op: "cast", to: "float" }, { op: "cast", to: "int" }]),
+  ];
+  const parserSpec = spec({ kind: "args", strings: ["v=", ""] }, fields);
+  for (const [source, text, rounded] of [
+    ["1.000000000000000000001", "1.000000000000000000001", 1],
+    ["1000000000000000000001e-21", "1.000000000000000000001", 1],
+    ["1e-400", "1e-400", 0],
+  ] as const) {
+    const expected: Readonly<Record<string, VectorFieldResult>> = {
+      string: { status: "ok", type: "string", value: text },
+      json_string: { status: "ok", type: "string", value: text },
+      bool: error("cast_failed"),
+      int: error("cast_failed"),
+      float_bool: { status: "ok", type: "bool", value: rounded === 1 },
+      float_int: okInt(String(rounded)),
+    };
+    assert.deepEqual(toVectorResult(parseRecord(parserSpec, [parseExactJson(source)])),
+      { matched: true, fields: expected });
+    // Ordinary decoded fixtures preserve their existing typed-sibling semantics.
+    // Their explicit JSON lane still has access to the source token.
+    const result = runVectorCases(parseFixturePayload(rawCase(parserSpec, `[${source}]`))).vectorResults[0]!.result;
+    assert.deepEqual(result, { matched: true, fields: {
+      ...expected, string: { status: "ok", type: "string", value: String(rounded) },
+      bool: { status: "ok", type: "bool", value: rounded === 1 },
+    } }, source);
+  }
+});
+
+it("keeps non-float exact decimal boundaries distinct from rounding and overflow", () => {
+  const from = { arg: 0 };
+  const direct = spec({ kind: "args", strings: ["v=", ""] }, [
+    field("text", from, "string", [{ op: "cast", to: "string" }]),
+    field("json", from, "json"),
+    field("float", from, "float", [{ op: "cast", to: "float" }]),
+    field("bool", from, "bool", [{ op: "cast", to: "bool" }]),
+  ]);
+  for (const source of ["1e+309", "-1e+309"]) {
+    const result = toVectorResult(parseRecord(direct, [parseExactJson(source)]));
+    assert.ok(result.matched);
+    assert.deepEqual(result.fields["text"], { status: "ok", type: "string", value: source });
+    assert.equal(stringifyVectorJson(result.fields["json"]), `{"status":"ok","type":"json","value":${source}}`);
+    assert.deepEqual(result.fields["float"], error("float_overflow"));
+    assert.deepEqual(result.fields["bool"], error("cast_failed"));
+  }
+  const exact = parseExactJson("1.000000000000000000001");
+  const epoch = field("epoch", from, "timestamp", [{ op: "parse_time", format: "unix_ms" }]);
+  const timestamp = field("timestamp", from, "timestamp");
+  assert.equal(evaluateFieldValue(exact, epoch, {}).status, "error");
+  assert.equal(evaluateFieldValue(exact, timestamp, {}).status, "error");
+
+  const scale = field("scaled", from, "float", [{ op: "scale", mul: 2 }]);
+  const unit = field("unit", from, "float", [{ op: "unit", from: "s", to: "ms" }]);
+  assert.deepEqual(evaluateFieldValue(exact, scale, {}), { status: "ok", value: 2 });
+  assert.deepEqual(evaluateFieldValue(exact, unit, {}), { status: "ok", value: 1000 });
+  const hashField = field("hash", from, "string", [{ op: "hash", kind: "hash" }]);
+  const opts = { hashKeys: { edgeKey: "local-test-edge", serverKey: "local-test-server" } };
+  assert.deepEqual(evaluateFieldValue(exact, hashField, opts),
+    evaluateFieldValue("1.000000000000000000001", hashField, opts));
+  assert.notDeepEqual(evaluateFieldValue(exact, hashField, opts), evaluateFieldValue(1, hashField, opts));
+
+  // Ordinary round-trippable JSON results remain natively serializable.
+  const jsonField = field("n", from, "json");
+  const result = evaluateFieldValue(parseExactJson("9007199254740992"), jsonField, {});
+  assert.deepEqual(result, { status: "ok", value: 9007199254740992 });
+  assert.equal(JSON.stringify(result), '{"status":"ok","value":9007199254740992}');
+});
