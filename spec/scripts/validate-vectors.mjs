@@ -1067,6 +1067,10 @@ function parseInt64String(raw) {
   return { ok: true, value: bi };
 }
 
+function isJsonNumericScalar(value) {
+  return typeof value === "number" || typeof value === "bigint" || value instanceof ExactDecimal;
+}
+
 function toNumericDouble(val) {
   if (val instanceof ExactDecimal) return Number(val.token);
   if (typeof val === "bigint") {
@@ -1158,12 +1162,39 @@ function evaluateField(field, extracted, context) {
     if (!Number.isFinite(n)) return { status: "parse_error", code: "float_overflow" };
     cur = n;
     curKind = "float";
-  } else if (extracted.holeClass === "json" && field.type === "json") {
+  } else if (extracted.holeClass === "json" && field.type === "json" && firstOp === undefined) {
     cur = exactStructuredJson(extracted.parsedJson);
     curKind = "json";
   }
 
   for (const tr of field.transforms ?? []) {
+    // A JSON value does not acquire a typed bool or text lane just because its
+    // decoded representation is a JavaScript boolean or string. Numeric JSON
+    // scalars alone can cross the numeric boundary; an explicit string cast
+    // serializes the JSON value, and another JSON cast is idempotent.
+    if (curKind === "json") {
+      switch (tr.op) {
+        case "cast":
+          if (tr.to === "json") continue;
+          if ((tr.to === "int" || tr.to === "float" || tr.to === "bool") && !isJsonNumericScalar(cur)) {
+            return { status: "parse_error", code: "cast_failed" };
+          }
+          break;
+        case "scale":
+        case "unit":
+          if (!isJsonNumericScalar(cur)) return { status: "parse_error", code: "type_mismatch" };
+          break;
+        case "parse_time":
+          if (!isJsonNumericScalar(cur)) return { status: "parse_error", code: "invalid_time" };
+          break;
+        case "lower":
+        case "enum_map":
+          return { status: "parse_error", code: "type_mismatch" };
+        case "mask":
+          if (tr.mode === "ip_prefix") return { status: "parse_error", code: "invalid_ip" };
+          break;
+      }
+    }
     switch (tr.op) {
       case "drop":
         return { status: "dropped" };
@@ -1245,12 +1276,6 @@ function evaluateField(field, extracted, context) {
       }
 
       case "enum_map": {
-        // A JSON numeric scalar is not text. In particular, a decimal wrapper
-        // must never become an accidental "[object Object]" enum key.
-        if (curKind === "json" &&
-            (typeof cur === "number" || typeof cur === "bigint" || cur instanceof ExactDecimal)) {
-          return { status: "parse_error", code: "type_mismatch" };
-        }
         const key = typeof cur === "string" ? cur : String(cur);
         if (Object.prototype.hasOwnProperty.call(tr.map, key)) {
           cur = tr.map[key];
@@ -1472,7 +1497,12 @@ function evaluateField(field, extracted, context) {
     return { status: "redacted", token: generatedTag };
   }
 
-  // Final field type conversion and canonical result encoding
+  // Final field type conversion and canonical result encoding. In particular,
+  // a JSON string parsed from a text hole is no longer an untyped hole lexeme.
+  if (curKind === "json" && field.type !== "json" &&
+      (!(field.type === "int" || field.type === "float") || !isJsonNumericScalar(cur))) {
+    return { status: "parse_error", code: "type_mismatch" };
+  }
   switch (field.type) {
     case "string":
     case "enum": {
@@ -1649,7 +1679,9 @@ export function evaluateVector(spec, input, context) {
           value: h.raw,
           parsedJson: h.parsedJson,
           holeClass: h.holeClass,
-          kind: h.holeClass === "json" ? "json" : "string",
+          // Every hole starts as captured text. The JSON lexer also validates
+          // the parsed value, but only a JSON conversion enters the JSON lane.
+          kind: "string",
           tokenInfo: h.tokenInfo,
           fromHole: true,
         };

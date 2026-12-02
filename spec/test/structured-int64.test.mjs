@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { jsonSourceKindProbes } from "./json-source-kind-cases.mjs";
+
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -302,5 +304,44 @@ it("keeps exact JSON numeric scalar casts, arithmetic and textual transforms dis
   for (const number of ["1", "9007199254740993", "1e23"]) {
     const input = parseJsonWithNumberSources('{"kind":"object","object":{"payload":{"v":' + number + '}}}');
     assert.deepEqual(evaluateVector(declaration, input, suite.context).fields.enum, err("type_mismatch"), number);
+  }
+});
+
+it("does not promote nonnumeric JSON scalars to typed bool/text in numeric or related chains", () => {
+  const document = parseJsonWithNumberSources(stringifyVectorDocument(jsonSourceKindProbes(suite)));
+  const errors = validateVectorSuiteDocument(document, validator);
+  assert.deepEqual(errors, []);
+  const falseSuccesses = [
+    // The exact R3 route and adjacent numeric/JSON-identity routes.
+    ["true", "int_text", "string", "1", "1"],
+    ["false", "int_text", "string", "0", "0"],
+    ["quotedone", "int_text", "string", "1", "1"],
+    ["quotedone", "float", "float", "3ff0000000000000", 1],
+    ["quotedone", "bool", "bool", true, true],
+    ["quotedone", "scale", "float", "4000000000000000", 2],
+    ["quotedone", "unit", "float", "408f400000000000", 1000],
+    ["quotedone", "time_unix_s", "timestamp", 1000, 1000],
+    ["quotedone", "repeat_json", "json", 1, 1],
+  ];
+  for (const kind of ["object", "args", "text"]) {
+    const negatives = kind === "text" ? [
+      ...falseSuccesses,
+      ["quotedone", "implicit_int", "int", "1", 1],
+      ["quotedone", "implicit_float", "float", "3ff0000000000000", 1],
+    ] : falseSuccesses;
+    for (const [name, route, type, wrongValue, embedded] of negatives) {
+      const vector = document.vectors.find((v) => v.id === `vec_json_kind_${kind}_${name}`);
+      const field = vector.spec.fields.find((f) => f.name === route);
+      const sample = kind === "object" ? { object: vector.input.object } :
+        kind === "args" ? { args: vector.input.args } : { line: vector.input.line };
+      const wrong = {
+        ...vector,
+        spec: { ...vector.spec, fields: [field], tests: [{ ...sample, expect: { [route]: embedded } }] },
+        expected: { matched: true, fields: { [route]: { status: "ok", type, value: wrongValue } } },
+      };
+      const errors = validateVectorSuiteDocument({ ...document, vectors: [wrong] }, validator);
+      assert.ok(errors.some((e) => e.includes("reference evaluator mismatch")), wrong.id + " " + route);
+      assert.ok(errors.some((e) => e.includes("spec.tests[0] expectation mismatch")), wrong.id + " " + route);
+    }
   }
 });
