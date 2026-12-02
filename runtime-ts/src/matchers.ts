@@ -21,6 +21,7 @@ import type {
   TextMatchResult,
   TextSegment,
 } from "./types.js";
+import { ExactJsonNumber } from "./json-number.js";
 import { scanHole, type HoleScanContext } from "./scanners.js";
 import { buildKmpTable, bytesEqualAt, encodeUtf8, hasOwn } from "./utf8.js";
 
@@ -218,7 +219,7 @@ export function lookupObjectPath(
 ): { readonly found: true; readonly value: unknown } | { readonly found: false } {
   let cur: unknown = obj;
   for (let i = 0; i < pathSegments.length; i++) {
-    if (typeof cur !== "object" || cur === null || Array.isArray(cur)) {
+    if (!isPlainObject(cur)) {
       return { found: false };
     }
     const key = pathSegments[i]!;
@@ -235,7 +236,7 @@ export function lookupObjectPath(
 }
 
 export function isPlainObject(val: unknown): val is Readonly<Record<string, unknown>> {
-  return typeof val === "object" && val !== null && !Array.isArray(val);
+  return typeof val === "object" && val !== null && !Array.isArray(val) && !(val instanceof ExactJsonNumber);
 }
 
 export function matchCompiledObject(

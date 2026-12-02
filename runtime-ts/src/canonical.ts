@@ -25,6 +25,8 @@ import type {
 } from "./types.js";
 import { encodeUtf8, float64ToHex, hasOwn, toLowerHex } from "./utf8.js";
 
+import { ExactJsonNumber, canonicalNumberToken } from "./json-number.js";
+
 const MAX_SAFE_INT_BIG = BigInt(Number.MAX_SAFE_INTEGER);
 const MIN_SAFE_INT_BIG = BigInt(Number.MIN_SAFE_INTEGER);
 
@@ -46,7 +48,7 @@ type VectorSerializeTask =
 
 /**
  * Serializes vector JSON values iteratively without Node 21+ `JSON.rawJSON`, emitting
- * `bigint` timestamps as exact unquoted RFC 8259 JSON integer literals for Node 20 compatibility.
+ * `bigint` and ExactJsonNumber values as exact unquoted RFC 8259 numeric literals for Node 20 compatibility.
  */
 export function stringifyVectorJson(value: unknown, pretty = false): string {
   if (!isSerializableVectorValue(value)) {
@@ -75,7 +77,7 @@ export function stringifyVectorJson(value: unknown, pretty = false): string {
         out.push(v.toString(10));
         continue;
       case "number":
-        out.push(Number.isFinite(v) ? JSON.stringify(v) : "null");
+        out.push(Object.is(v, -0) ? "-0" : Number.isFinite(v) ? JSON.stringify(v) : "null");
         continue;
       case "string":
         out.push(JSON.stringify(v));
@@ -85,6 +87,11 @@ export function stringifyVectorJson(value: unknown, pretty = false): string {
       case "symbol":
         out.push("null");
         continue;
+    }
+
+    if (v instanceof ExactJsonNumber) {
+      out.push(ExactJsonNumber.tokenOf(v));
+      continue;
     }
 
     if (Array.isArray(v)) {
@@ -178,6 +185,10 @@ export function canonicalizeJson(value: JsonValue): string {
       out.push("null");
     } else if (typeof v === "boolean") {
       out.push(v ? "true" : "false");
+    } else if (v instanceof ExactJsonNumber) {
+      out.push(ExactJsonNumber.tokenOf(v));
+    } else if (typeof v === "bigint") {
+      out.push(canonicalNumberToken(v.toString()));
     } else if (typeof v === "number") {
       out.push(Object.is(v, -0) ? "-0" : JSON.stringify(v));
     } else if (typeof v === "string") {
@@ -694,7 +705,7 @@ function formatExpectedValue(val: unknown): string {
   if (typeof val === "number" && !Number.isFinite(val)) {
     return String(val);
   }
-  return JSON.stringify(val);
+  return stringifyVectorJson(val);
 }
 
 /**
@@ -727,7 +738,7 @@ export function checkFieldExpectations(
     const fType = fieldTypes.get(name);
 
     // Rich expectation descriptors
-    if (typeof exp === "object" && exp !== null && !Array.isArray(exp)) {
+    if (typeof exp === "object" && exp !== null && !Array.isArray(exp) && !(exp instanceof ExactJsonNumber)) {
       const obj = exp as Record<string, unknown>;
       if (obj["status"] === "error") {
         if (actual.status !== "error") {

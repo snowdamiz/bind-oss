@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { jsonSourceKindProbes } from "./json-source-kind-cases.mjs";
+
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { buildAllArtifacts, VECTORS_DIR } from "../scripts/build-vectors.mjs";
 import {
   isJsonNumberToken,
+  exactStructuredJson,
   exactJsonInt64,
   numberSource,
   parseJsonWithNumberSources,
@@ -93,7 +96,7 @@ describe("Structured Int64 source tokens", () => {
   it("validates the new shared suite (schemas, reference outputs and all embedded tests) deterministically", () => {
     const rebuilt = buildAllArtifacts().suiteFiles.find((f) => f.relFile === "suites/08-structured-int64.json");
     assert.equal(rebuilt.jsonText, suiteRaw);
-    assert.equal(suite.vectors.length, 74);
+    assert.equal(suite.vectors.length, 90);
     assert.deepEqual(validateVectorSuiteDocument(suite, validator), []);
   });
 
@@ -115,7 +118,7 @@ describe("Structured Int64 source tokens", () => {
     assert.equal(raw.fields.cast_float.value, programmatic.fields.cast_float.value);
   });
 
-  it("does not apply typed integer source conversion inside JSON values", () => {
+  it("retains exact JSON numbers independently of typed integer source conversion", () => {
     const v = suite.vectors.find((v) => v.id === "vec_structured_int64_object_above_safe");
     const spec = {
       ...v.spec,
@@ -127,9 +130,28 @@ describe("Structured Int64 source tokens", () => {
     const withSources = evaluateVector(spec, v.input, suite.context);
     const decodedOnly = evaluateVector(spec, structuredClone(v.input), suite.context);
     assert.equal(withSources.fields.implicit.value, "9007199254740993");
-    // This isolates the scope of the reference change, without making the
-    // JS representation of ordinary JSON a cross-runtime conformance rule.
-    assert.deepEqual(withSources.fields.json, decodedOnly.fields.json);
+    assert.deepEqual(withSources.fields.json, { status: "ok", type: "json", value: { v: 9007199254740993n } });
+    assert.deepEqual(decodedOnly.fields.json, { status: "ok", type: "json", value: { v: 9007199254740992 } });
+  });
+
+  it("rejects rounded JSON expectations at both vector and embedded-test boundaries", () => {
+    const v = suite.vectors.find((v) => v.id === "vec_structured_json_object_above_safe");
+    for (const token of ["9007199254740993", "9.007199254740993e15", "90071992547409930e-1", "9007199254740992", "9007199254740993.1"]) {
+      const source = rawNumber("9007199254740993");
+      const expected = rawNumber(token);
+      const testVector = {
+        ...v,
+        input: { kind: "object", object: { payload: { v: source } } },
+        expected: { matched: true, fields: { as_json: { status: "ok", type: "json", value: expected } } },
+        spec: { ...v.spec, tests: [{ object: { payload: { v: source } }, expect: { as_json: expected } }] },
+      };
+      const doc = parseJsonWithNumberSources(stringifyVectorDocument({ ...suite, vectors: [testVector] }));
+      const errors = validateVectorSuiteDocument(doc, validator);
+      if (token === "9007199254740992" || token === "9007199254740993.1") {
+        assert.ok(errors.some((e) => e.includes("reference evaluator mismatch")), token);
+        assert.ok(errors.some((e) => e.includes("spec.tests[0] expectation mismatch")), token);
+      } else assert.deepEqual(errors, [], token);
+    }
   });
 
   it("checks embedded object/args int expectations using their exact numeric source, not their rounded doubles", () => {
@@ -163,4 +185,163 @@ describe("Structured Int64 source tokens", () => {
       assert.ok(check("0", "9223372036854775808").some((e) => e.includes("spec.tests[0] expectation mismatch")));
     }
   });
+});
+
+it("evaluates schema-valid exact numeric casts including JSON-to-string chains", () => {
+  for (const kind of ["object", "args"]) {
+    const v = suite.vectors.find((v) => v.id === `vec_structured_json_${kind}_above_safe`);
+    const fields = [
+      { ...v.spec.fields[0], id: v.spec.fields[0].id + "j", name: "json_text", type: "string",
+        transforms: [{ op: "cast", to: "json" }, { op: "cast", to: "string" }] },
+    ];
+    const check = (source, text) => {
+      const number = rawNumber(source);
+      const sample = kind === "object" ? { object: { payload: { v: number } } } : { args: ["label", number] };
+      const expected = { matched: true, fields: {
+        json_text: { status: "ok", type: "string", value: text },
+      } };
+      const spec = { ...v.spec, fields, tests: [{ ...sample, expect: { json_text: text } }] };
+      const document = parseJsonWithNumberSources(stringifyVectorDocument({
+        ...suite, vectors: [{ ...v, spec, input: { ...v.input, ...sample }, expected }],
+      }));
+      return validateVectorSuiteDocument(document, validator);
+    };
+    assert.deepEqual(check("1.000000000000000000001", "1.000000000000000000001"), [], kind);
+    assert.deepEqual(check("1000000000000000000001e-21", "1.000000000000000000001"), [], kind);
+    assert.deepEqual(check("1e-400", "1e-400"), [], kind);
+    for (const wrong of ["1", "[object Object]"]) {
+      assert.ok(check("1.000000000000000000001", wrong).some((e) => e.includes("reference evaluator mismatch")), kind);
+    }
+  }
+});
+
+it("keeps round-trippable reference numbers native and wider numbers exact", () => {
+  for (const source of ["9007199254740992", "-9007199254740992", "90071992547409920e-1"]) {
+    const value = exactStructuredJson(Number(source), source);
+    assert.equal(typeof value, "number");
+    assert.equal(JSON.stringify(value), String(Number(source)));
+  }
+  assert.equal(exactStructuredJson(9007199254740992, "9007199254740993"), 9007199254740993n);
+});
+
+it("preserves both decimal identity and represented integer at signed boundaries", () => {
+  for (const unsigned of ["9007199254740991", "9007199254740992", "9007199254740993", "9007199254740994",
+    "9223372036854774784", "9223372036854775000", "9223372036854775806", "9223372036854775807",
+    "9223372036854775808", "9223372036854775809", "9223372036854776000"]) {
+    for (const sign of ["", "-"]) {
+      const source = sign + unsigned;
+      const value = exactStructuredJson(Number(source), source);
+      if (typeof value === "number") assert.equal(BigInt(value), BigInt(source), source);
+      if (unsigned === "9007199254740992") assert.equal(typeof value, "number");
+    }
+  }
+});
+
+it("fails exact Int64 conversion at the intermediate cast, even for a non-int output", () => {
+  for (const kind of ["object", "args"]) {
+    const v = suite.vectors.find((v) => v.id === `vec_structured_json_${kind}_above_safe`);
+    const make = (source, expected, tail = [{ op: "cast", to: "string" }]) => {
+      const sample = kind === "object" ? { object: { payload: { v: rawNumber(source) } } } : { args: ["label", rawNumber(source)] };
+      const fields = [{ ...v.spec.fields[0], name: "as_json", type: "string", transforms: [{ op: "cast", to: "json" }, { op: "cast", to: "int" }, ...tail] }];
+      const positive = kind === "object" ? { object: { payload: { v: 1 } } } : { args: ["label", 1] };
+      const spec = { ...v.spec, fields, tests: [{ ...positive, expect: tail[0].op === "drop" ? { as_json: null } : { as_json: "1" } }] };
+      return parseJsonWithNumberSources(stringifyVectorDocument({ ...suite, vectors: [
+        { ...v, spec, input: { ...v.input, ...sample }, expected: { matched: true, fields: { as_json: expected } } },
+      ] }));
+    };
+    for (const source of ["9223372036854775808", "-9223372036854775809", "-9223372036854776000", "1e21", "-1e309"]) {
+      const document = make(source, { status: "parse_error", code: "int_overflow" });
+      const vector = document.vectors[0];
+      assert.deepEqual(validateVectorSuiteDocument(document, validator), [], source);
+      const wrong = make(source, { status: "ok", type: "string", value: source });
+      assert.ok(validateVectorSuiteDocument(wrong, validator).some((e) => e.includes("reference evaluator mismatch")), source);
+      assert.deepEqual(evaluateVector(vector.spec, vector.input, document.context), vector.expected, source);
+      const dropped = make(source, { status: "parse_error", code: "int_overflow" }, [{ op: "drop" }]);
+      assert.deepEqual(validateVectorSuiteDocument(dropped, validator), [], source);
+      assert.deepEqual(evaluateVector(dropped.vectors[0].spec, dropped.vectors[0].input, dropped.context), dropped.vectors[0].expected);
+    }
+    for (const source of ["9223372036854775000", "-9223372036854775808", "9007199254740992"]) {
+      const document = make(source, { status: "ok", type: "string", value: source });
+      const vector = document.vectors[0];
+      assert.deepEqual(validateVectorSuiteDocument(document, validator), [], source);
+      assert.deepEqual(evaluateVector(vector.spec, vector.input, document.context), vector.expected, source);
+    }
+  }
+});
+
+it("keeps exact JSON numeric scalar casts, arithmetic and textual transforms distinct", () => {
+  const v = suite.vectors.find((v) => v.id === "vec_structured_json_object_above_safe");
+  const json = { op: "cast", to: "json" };
+  const fields = [
+    ["int", "int", [json]],
+    ["bool", "bool", [json, { op: "cast", to: "bool" }]],
+    ["float", "float", [json]],
+    ["scaled", "float", [json, { op: "scale", mul: 2 }]],
+    ["unit", "float", [json, { op: "unit", from: "s", to: "ms" }]],
+    ["seconds", "timestamp", [json, { op: "parse_time", format: "unix_s" }]],
+    ["millis", "timestamp", [json, { op: "parse_time", format: "unix_ms" }]],
+    ["lower", "string", [json, { op: "lower" }]],
+    ["enum", "enum", [json, { op: "enum_map", map: { "[object Object]": "wrong" }, default: "wrong" }]],
+    ["text", "string", [json, { op: "cast", to: "string" }]],
+    ["mask", "string", [json, { op: "mask", kind: "redacted" }]],
+    ["drop", "string", [json, { op: "drop" }]],
+  ].map(([name, type, transforms], i) => ({ ...v.spec.fields[0], id: "fld_exactroute" + i, name, type, transforms }));
+  const declaration = { ...v.spec, fields };
+  const err = (code) => ({ status: "parse_error", code });
+  const ok = (type, value) => ({ status: "ok", type, value });
+  const token = "1.001000000000000000001";
+  const input = parseJsonWithNumberSources('{"kind":"object","object":{"payload":{"v":' + token + '}}}');
+  const actual = evaluateVector(declaration, input, suite.context);
+  assert.deepEqual(actual.fields, {
+    int: err("type_mismatch"), bool: err("cast_failed"),
+    float: ok("float", "3ff004189374bc6a"),
+    scaled: ok("float", "400004189374bc6a"),
+    unit: ok("float", "408f47ffffffffff"),
+    seconds: ok("timestamp", 1001), millis: err("invalid_time"),
+    lower: err("type_mismatch"), enum: err("type_mismatch"),
+    text: ok("string", token), mask: { status: "redacted", token: "<redacted>" }, drop: { status: "dropped" },
+  });
+  for (const number of ["1", "9007199254740993", "1e23"]) {
+    const input = parseJsonWithNumberSources('{"kind":"object","object":{"payload":{"v":' + number + '}}}');
+    assert.deepEqual(evaluateVector(declaration, input, suite.context).fields.enum, err("type_mismatch"), number);
+  }
+});
+
+it("does not promote nonnumeric JSON scalars to typed bool/text in numeric or related chains", () => {
+  const document = parseJsonWithNumberSources(stringifyVectorDocument(jsonSourceKindProbes(suite)));
+  const errors = validateVectorSuiteDocument(document, validator);
+  assert.deepEqual(errors, []);
+  const falseSuccesses = [
+    // The exact R3 route and adjacent numeric/JSON-identity routes.
+    ["true", "int_text", "string", "1", "1"],
+    ["false", "int_text", "string", "0", "0"],
+    ["quotedone", "int_text", "string", "1", "1"],
+    ["quotedone", "float", "float", "3ff0000000000000", 1],
+    ["quotedone", "bool", "bool", true, true],
+    ["quotedone", "scale", "float", "4000000000000000", 2],
+    ["quotedone", "unit", "float", "408f400000000000", 1000],
+    ["quotedone", "time_unix_s", "timestamp", 1000, 1000],
+    ["quotedone", "repeat_json", "json", 1, 1],
+  ];
+  for (const kind of ["object", "args", "text"]) {
+    const negatives = kind === "text" ? [
+      ...falseSuccesses,
+      ["quotedone", "implicit_int", "int", "1", 1],
+      ["quotedone", "implicit_float", "float", "3ff0000000000000", 1],
+    ] : falseSuccesses;
+    for (const [name, route, type, wrongValue, embedded] of negatives) {
+      const vector = document.vectors.find((v) => v.id === `vec_json_kind_${kind}_${name}`);
+      const field = vector.spec.fields.find((f) => f.name === route);
+      const sample = kind === "object" ? { object: vector.input.object } :
+        kind === "args" ? { args: vector.input.args } : { line: vector.input.line };
+      const wrong = {
+        ...vector,
+        spec: { ...vector.spec, fields: [field], tests: [{ ...sample, expect: { [route]: embedded } }] },
+        expected: { matched: true, fields: { [route]: { status: "ok", type, value: wrongValue } } },
+      };
+      const errors = validateVectorSuiteDocument({ ...document, vectors: [wrong] }, validator);
+      assert.ok(errors.some((e) => e.includes("reference evaluator mismatch")), wrong.id + " " + route);
+      assert.ok(errors.some((e) => e.includes("spec.tests[0] expectation mismatch")), wrong.id + " " + route);
+    }
+  }
 });

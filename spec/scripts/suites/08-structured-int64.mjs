@@ -106,6 +106,8 @@ const mixedCases = [
 
 export function buildSuite08() {
   const vectors = [];
+  const jsonVectors = [];
+  const chainVectors = [];
   for (const kind of ["object", "args"]) {
     const from = kind === "object" ? { path: "payload.v" } : { arg: 1 };
     const strings = ["label=", " v=", ""];
@@ -181,6 +183,51 @@ export function buildSuite08() {
       expected: match({ explicit: okInt("9007199254740993") }),
     }));
 
+    const jsonSpec = makeSpec("json", [["as_json", "json"]], rawNumber("9007199254740993"),
+      { as_json: rawNumber("9007199254740993") });
+    for (const [name, token, expected] of [
+      ["above_safe", "9007199254740993", "9007199254740993"],
+      ["max", "9223372036854775807", "9223372036854775807"],
+      ["min", "-9223372036854775808", "-9223372036854775808"],
+      ["max_decimal", "9223372036854775807.0", "9223372036854775807"],
+      ["above_max_decimal", "9223372036854775808.0", "9223372036854775808"],
+    ]) {
+      jsonVectors.push(vec({
+        id: `vec_structured_json_${kind}_${name}`,
+        description: `Exact structured JSON number ${token} from retained T2.1.6 disagreements`,
+        tags: ["boundary:structured_json_number"],
+        spec: jsonSpec,
+        input: input(rawNumber(token)),
+        expected: match({ as_json: { status: "ok", type: "json", value: rawNumber(expected) } }),
+      }));
+    }
+
+    const castJson = { op: "cast", to: "json" };
+    for (const [name, token, floatHex] of [
+      ["roundtrip_integer", "9007199254740992", "4340000000000000"],
+      ["wide_integer", "9007199254740993", "4340000000000000"],
+      ["fraction_rounds_to_one", "1.000000000000000000001", "3ff0000000000000"],
+    ]) {
+      const sample = rawNumber(token);
+      const chainSpec = makeSpec("jsonchain" + name.replaceAll("_", ""), [
+        ["as_json", "json"],
+        ["json_text", "string", [castJson, castString]],
+        ["as_float", "float", [castFloat]],
+      ], sample, { as_json: sample, json_text: token, as_float: Number(token) });
+      chainVectors.push(vec({
+        id: `vec_structured_json_${kind}_chain_${name}`,
+        description: "A JSON-to-string chain retains its numeric value while cast(float) explicitly uses binary64",
+        tags: ["boundary:structured_json_number", "transform:cast"],
+        spec: chainSpec,
+        input: input(sample),
+        expected: match({
+          as_json: { status: "ok", type: "json", value: sample },
+          json_text: okStr(token),
+          as_float: okFloatHex(floatHex),
+        }),
+      }));
+    }
+
     if (kind === "object") {
       for (const [name, first, last, expected] of [
         ["duplicate_last_wins", "9007199254740992", "9007199254740993", exact("9007199254740993")],
@@ -204,6 +251,6 @@ export function buildSuite08() {
   return {
     suite: "08-structured-int64",
     description: "Exact typed structured Int64 inputs and expectations; explicit binary64 conversion boundaries",
-    vectors,
+    vectors: [...vectors, ...jsonVectors, ...chainVectors],
   };
 }

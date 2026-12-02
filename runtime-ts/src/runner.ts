@@ -34,11 +34,11 @@ import {
   type ExpectedFieldSpec,
 } from "./canonical.js";
 import {
+  boundNumberSource,
   compileFixtureParser,
-  needsExactFixtureInt,
   type FixtureParser,
-  type FixtureNumberLexeme,
 } from "./evaluate.js";
+import { exactJsonValue, numberSource, parseJsonWithNumberSources } from "./json-number.js";
 import { parseExactJsonInteger } from "./json-integer.js";
 import { isPlainObject } from "./matchers.js";
 import { fromHex, hasOwn, toSafeIntOrBigInt } from "./utf8.js";
@@ -271,7 +271,7 @@ function parseFixtureInput(
       version: parser.spec.version,
     };
   }
-  return parser.parse(record, options, fixtureNumberLexeme());
+  return parser.parse(record, options, boundNumberSource);
 }
 
 function isVectorFieldResultShape(v: unknown): v is VectorFieldResult {
@@ -466,243 +466,6 @@ function isParserSpecObject(val: unknown): val is ParserSpec {
   );
 }
 
-/**
- * Parses a JSON or NDJSON fixture/vector payload (including `spec/vectors/vector.schema.json`
- * suites) into normalized `VectorCase[]`.
- */
-function isJsonWhitespace(code: number): boolean {
-  return code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
-}
-
-function isJsonNumberStart(code: number): boolean {
-  return (code >= 0x30 && code <= 0x39) || code === 0x2d;
-}
-
-function setJsonProp(obj: Record<string, unknown>, key: string, val: unknown): void {
-  if (key === "__proto__") {
-    Object.defineProperty(obj, key, {
-      value: val,
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    });
-  } else {
-    obj[key] = val;
-  }
-}
-
-interface JsonSpan {
-  readonly start: number;
-  readonly end: number;
-}
-
-function skipJsonWs(raw: string, pos: number): number {
-  const len = raw.length;
-  while (pos < len && isJsonWhitespace(raw.charCodeAt(pos))) {
-    pos++;
-  }
-  return pos;
-}
-
-function scanJsonStringEnd(raw: string, start: number): number {
-  const len = raw.length;
-  let pos = start + 1;
-  while (pos < len) {
-    const ch = raw.charCodeAt(pos++);
-    if (ch === 0x5c) {
-      pos++;
-    } else if (ch === 0x22) {
-      return pos;
-    }
-  }
-  throw new SyntaxError("Unterminated JSON string");
-}
-
-function decodeJsonString(raw: string, start: number, end: number): string {
-  const backslash = raw.indexOf("\\", start + 1);
-  if (backslash === -1 || backslash >= end - 1) {
-    return raw.slice(start + 1, end - 1);
-  }
-  return JSON.parse(raw.slice(start, end)) as string;
-}
-
-/**
- * Iteratively scans to the end of any valid RFC 8259 JSON value starting at `start`.
- * Uses O(1) JS stack frames and O(1) auxiliary memory regardless of nesting depth.
- */
-function scanJsonValueEnd(raw: string, start: number): number {
-  const len = raw.length;
-  let pos = start;
-  const first = raw.charCodeAt(pos);
-  if (first === 0x22) {
-    return scanJsonStringEnd(raw, pos);
-  }
-  if (first !== 0x7b && first !== 0x5b) {
-    while (pos < len) {
-      const c = raw.charCodeAt(pos);
-      if (isJsonWhitespace(c) || c === 0x2c || c === 0x5d || c === 0x7d) {
-        break;
-      }
-      pos++;
-    }
-    return pos;
-  }
-  let depth = 0;
-  while (pos < len) {
-    const ch = raw.charCodeAt(pos);
-    if (ch === 0x22) {
-      pos = scanJsonStringEnd(raw, pos);
-      continue;
-    }
-    if (ch === 0x7b || ch === 0x5b) {
-      depth++;
-    } else if (ch === 0x7d || ch === 0x5d) {
-      depth--;
-      if (depth === 0) {
-        return pos + 1;
-      }
-    }
-    pos++;
-  }
-  throw new SyntaxError("Unterminated JSON container");
-}
-
-/**
- * Scans immediate members of a valid JSON object starting at `objStart`, returning
- * the raw value span of the last occurrence of each key (matching `JSON.parse`
- * duplicate-key semantics) without recursing into nested values.
- */
-function scanJsonObjectMemberSpans(raw: string, objStart: number): Map<string, JsonSpan> {
-  const members = new Map<string, JsonSpan>();
-  const len = raw.length;
-  let pos = skipJsonWs(raw, objStart + 1);
-  if (pos < len && raw.charCodeAt(pos) === 0x7d) {
-    return members;
-  }
-  while (pos < len) {
-    const keyEnd = scanJsonStringEnd(raw, pos);
-    const key = decodeJsonString(raw, pos, keyEnd);
-    pos = skipJsonWs(raw, keyEnd);
-    pos++; // colon
-    pos = skipJsonWs(raw, pos);
-    const valStart = pos;
-    const valEnd = scanJsonValueEnd(raw, valStart);
-    members.set(key, { start: valStart, end: valEnd });
-    pos = skipJsonWs(raw, valEnd);
-    if (pos < len && raw.charCodeAt(pos) === 0x2c) {
-      pos = skipJsonWs(raw, pos + 1);
-      continue;
-    }
-    break;
-  }
-  return members;
-}
-
-/**
- * Scans immediate elements of a valid JSON array starting at `arrStart` without
- * recursing into nested values.
- */
-function scanJsonArrayElementSpans(raw: string, arrStart: number): JsonSpan[] {
-  const elems: JsonSpan[] = [];
-  const len = raw.length;
-  let pos = skipJsonWs(raw, arrStart + 1);
-  if (pos < len && raw.charCodeAt(pos) === 0x5d) {
-    return elems;
-  }
-  while (pos < len) {
-    const elemStart = pos;
-    const elemEnd = scanJsonValueEnd(raw, elemStart);
-    elems.push({ start: elemStart, end: elemEnd });
-    pos = skipJsonWs(raw, elemEnd);
-    if (pos < len && raw.charCodeAt(pos) === 0x2c) {
-      pos = skipJsonWs(raw, pos + 1);
-      continue;
-    }
-    break;
-  }
-  return elems;
-}
-
-// Keep JSON.parse's ordinary values (including -0 and rounded JSON numbers)
-// intact. Only the fixture runner can resolve source tokens for a bound field.
-// Containers retain their identities through fixture normalization and unwrapping.
-interface FixtureSourceSpan {
-  readonly raw: string;
-  readonly span: JsonSpan;
-}
-
-const fixtureSources = new WeakMap<object, FixtureSourceSpan>();
-
-function rememberContainer(raw: string, value: unknown, span: JsonSpan | undefined): void {
-  if (span !== undefined && (isPlainObject(value) || Array.isArray(value))) {
-    fixtureSources.set(value, { raw, span });
-  }
-}
-
-function rememberFixtureInput(
-  raw: string,
-  item: Readonly<Record<string, unknown>>,
-  members: ReadonlyMap<string, JsonSpan>,
-): void {
-  // Legacy top-level object/args and standalone tests wrap the existing
-  // container. Discriminated envelopes likewise keep their payload identity.
-  rememberContainer(raw, item["object"], members.get("object"));
-  rememberContainer(raw, item["args"], members.get("args"));
-  const input = item["input"];
-  const inputSpan = members.get("input");
-  rememberContainer(raw, input, inputSpan);
-  if (inputSpan !== undefined && isPlainObject(input)) {
-    const inputMembers = scanJsonObjectMemberSpans(raw, inputSpan.start);
-    rememberContainer(raw, input["object"], inputMembers.get("object"));
-    rememberContainer(raw, input["args"], inputMembers.get("args"));
-  }
-}
-
-function hasExactFixtureFields(spec: unknown): boolean {
-  if (!isPlainObject(spec) || !Array.isArray(spec["fields"])) return false;
-  return spec["fields"].some((f: unknown) =>
-    isPlainObject(f) &&
-    isPlainObject(f["from"]) &&
-    ("path" in f["from"] || "arg" in f["from"]) &&
-    needsExactFixtureInt(f as unknown as ParserField),
-  );
-}
-
-/** Resolve only the selected path/arg, sharing scans of common ancestors. */
-function fixtureNumberLexeme(): FixtureNumberLexeme {
-  const objectSpans = new Map<number, Map<string, JsonSpan>>();
-  const arraySpans = new Map<number, JsonSpan[]>();
-  return (record, path, value) => {
-    const source = fixtureSources.get(record);
-    if (source === undefined) return undefined;
-    const { raw } = source;
-    let span: JsonSpan | undefined = source.span;
-    if (typeof path === "number") {
-      if (raw.charCodeAt(span.start) !== 0x5b) return undefined;
-      let elements = arraySpans.get(span.start);
-      if (elements === undefined) {
-        elements = scanJsonArrayElementSpans(raw, span.start);
-        arraySpans.set(span.start, elements);
-      }
-      span = elements[path];
-    } else {
-      for (const key of path) {
-        if (span === undefined || raw.charCodeAt(span.start) !== 0x7b) return undefined;
-        let members = objectSpans.get(span.start);
-        if (members === undefined) {
-          members = scanJsonObjectMemberSpans(raw, span.start);
-          objectSpans.set(span.start, members);
-        }
-        span = members.get(key);
-      }
-    }
-    if (span === undefined || !isJsonNumberStart(raw.charCodeAt(span.start))) return undefined;
-    const lexeme = raw.slice(span.start, span.end);
-    // Ignore source data if a caller changed the represented numeric value.
-    return Object.is(Number(lexeme), value) ? lexeme : undefined;
-  };
-}
-
 function applyExactIntegerLexeme(
   obj: Record<string, unknown>,
   key: string,
@@ -713,266 +476,87 @@ function applyExactIntegerLexeme(
   if (exact.kind === "int") {
     // Preserve a plain integer expectation's existing negative-zero representation.
     if (type === "int" && exact.value === 0n && Object.is(obj[key], -0)) return;
-    setJsonProp(obj, key, toSafeIntOrBigInt(exact.value));
+    obj[key] = toSafeIntOrBigInt(exact.value);
   } else if (exact.kind === "huge_int") {
-    setJsonProp(obj, key, exact.negative ? -(10n ** 30n) : 10n ** 30n);
+    obj[key] = exact.negative ? -(10n ** 30n) : 10n ** 30n;
   } else {
     const num = obj[key];
-    setJsonProp(
-      obj,
-      key,
-      typeof num === "number" && Number.isInteger(num) ? Number.NaN : num,
-    );
+    obj[key] = typeof num === "number" && Number.isInteger(num) ? Number.NaN : num;
   }
 }
 
-function collectIntegerFieldTypes(spec: unknown): ReadonlyMap<string, "int" | "timestamp"> | null {
-  if (!isPlainObject(spec) || !Array.isArray(spec["fields"])) {
-    return null;
-  }
-  let names: Map<string, "int" | "timestamp"> | null = null;
-  for (let i = 0; i < spec["fields"].length; i++) {
-    const f = spec["fields"][i];
-    if (isPlainObject(f) && (f["type"] === "int" || f["type"] === "timestamp") && typeof f["name"] === "string") {
-      if (names === null) {
-        names = new Map();
-      }
-      names.set(f["name"], f["type"]);
-    }
-  }
-  return names;
-}
-
-function hasNumericIntegerExpectation(
-  expectObj: Record<string, unknown>,
-  integerFields: ReadonlyMap<string, "int" | "timestamp">,
-): boolean {
-  for (const fieldName of integerFields.keys()) {
-    if (hasOwn(expectObj, fieldName) && typeof expectObj[fieldName] === "number") {
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
- * Preserve numeric source spans for fixture-bound Int64 conversions, and
- * exact integer expectations in plain maps (plus vector timestamp numbers).
- * Structured input and ordinary JSON expectations otherwise use JSON.parse
- * unchanged. Span scans are iterative and use last-wins member semantics,
- * including escaped keys. Pure ES2022 (no reviver context.source).
+/** Preserve exact JSON and typed integer expectations without changing
+ * ordinary fixture input values or ParserSpec numeric operands.
  */
 function parseJsonWithExactIntegers(raw: string): unknown {
-  const fast: unknown = JSON.parse(raw);
-  if (!raw.includes("timestamp") && !raw.includes("int") && !raw.includes("\\u")) {
-    return fast;
-  }
+  const { value: decoded } = parseJsonWithNumberSources(raw);
+  const isDecodedObject = (value: unknown): value is Record<string, unknown> => isPlainObject(value);
 
-  function patchPlainExpectMap(
-    expectObj: Record<string, unknown>,
-    objStart: number,
-    integerFields: ReadonlyMap<string, "int" | "timestamp">,
-  ): void {
-    if (!hasNumericIntegerExpectation(expectObj, integerFields)) return;
-    if (raw.charCodeAt(objStart) !== 0x7b) return;
-    const expMembers = scanJsonObjectMemberSpans(raw, objStart);
-    for (const [fieldName, valSpan] of expMembers) {
-      const type = integerFields.get(fieldName);
-      if (type === undefined) continue;
-      if (!hasOwn(expectObj, fieldName) || typeof expectObj[fieldName] !== "number") continue;
-      if (!isJsonNumberStart(raw.charCodeAt(valSpan.start))) continue;
-      applyExactIntegerLexeme(expectObj, fieldName, raw.slice(valSpan.start, valSpan.end), type);
-    }
-  }
-
-  function patchParserSpec(specObj: Record<string, unknown>, objStart: number): void {
-    const integerFields = collectIntegerFieldTypes(specObj);
-    const needInputSpans = hasExactFixtureFields(specObj);
-    if (integerFields === null && !needInputSpans) return;
-    const tests = specObj["tests"];
-    if (!Array.isArray(tests) || tests.length === 0) return;
-
-    const anyExpectationCandidate = integerFields !== null && tests.some(
-      (t: unknown) => isPlainObject(t) && isPlainObject(t["expect"]) &&
-        hasNumericIntegerExpectation(t["expect"], integerFields),
-    );
-    if (!needInputSpans && !anyExpectationCandidate) return;
-    if (raw.charCodeAt(objStart) !== 0x7b) return;
-
-    const specMembers = scanJsonObjectMemberSpans(raw, objStart);
-    const testsSpan = specMembers.get("tests");
-    if (testsSpan === undefined || raw.charCodeAt(testsSpan.start) !== 0x5b) return;
-
-    const testSpans = scanJsonArrayElementSpans(raw, testsSpan.start);
-    for (let i = 0; i < tests.length && i < testSpans.length; i++) {
-      const t = tests[i];
-      if (!isPlainObject(t)) continue;
-      const exp = t["expect"];
-      const needExpectPatch = integerFields !== null && isPlainObject(exp) &&
-        hasNumericIntegerExpectation(exp, integerFields);
-      if (!needInputSpans && !needExpectPatch) continue;
-      const tSpan = testSpans[i]!;
-      if (raw.charCodeAt(tSpan.start) !== 0x7b) continue;
-      const tMembers = scanJsonObjectMemberSpans(raw, tSpan.start);
-      if (needInputSpans) rememberFixtureInput(raw, t, tMembers);
-      const expSpan = tMembers.get("expect");
-      if (needExpectPatch && expSpan !== undefined) {
-        patchPlainExpectMap(exp, expSpan.start, integerFields);
+  function patchPlainExpectMap(expect: Record<string, unknown>, spec: unknown): void {
+    if (!isPlainObject(spec) || !Array.isArray(spec["fields"])) return;
+    for (const field of spec["fields"]) {
+      if (!isPlainObject(field) || typeof field["name"] !== "string") continue;
+      const name = field["name"];
+      if (!hasOwn(expect, name)) continue;
+      const value = expect[name];
+      const source = numberSource(expect, name, value);
+      if (field["type"] === "json") {
+        expect[name] = exactJsonValue(value, source);
+      } else if ((field["type"] === "int" || field["type"] === "timestamp") && source !== undefined) {
+        applyExactIntegerLexeme(expect, name, source, field["type"]);
       }
     }
   }
 
-  function patchVectorCase(caseVal: unknown, caseStart: number): void {
-    if (!isPlainObject(caseVal)) return;
-    if (raw.charCodeAt(caseStart) !== 0x7b) return;
-
-    const expKey =
-      caseVal["expect"] !== undefined && caseVal["expect"] !== null
-        ? "expect"
-        : caseVal["expected"] !== undefined && caseVal["expected"] !== null
-          ? "expected"
-          : undefined;
-    const specVal = caseVal["spec"];
-    const specIsParserSpec = isParserSpecObject(specVal);
-    const integerFields = collectIntegerFieldTypes(specVal);
-
-    const exp = expKey !== undefined ? caseVal[expKey] : undefined;
-    const hasPlainExp = isPlainObject(exp);
-
-    let expMode: "none" | "vector_envelope" | "matched_plain_fields" | "plain_expect" = "none";
-    if (hasPlainExp) {
-      if (typeof exp["matched"] === "boolean") {
-        if (exp["matched"] && isPlainObject(exp["fields"])) {
-          const spans = isPlainObject(exp["spans"]) ? exp["spans"] : undefined;
-          const fields = exp["fields"];
-          const vals = Object.values(fields);
-          const isVectorEnvelope =
-            spans === undefined &&
-            vals.length > 0 &&
-            vals.every((v) => isVectorFieldResultShape(v));
-          if (isVectorEnvelope) {
-            const hasNumericTimestampField = vals.some(
-              (v) =>
-                isPlainObject(v) &&
-                v["status"] === "ok" &&
-                v["type"] === "timestamp" &&
-                typeof v["value"] === "number" &&
-                Object.keys(v).length === 3,
-            );
-            if (hasNumericTimestampField) {
-              expMode = "vector_envelope";
-            }
-          } else if (
-            !(vals.length > 0 && vals.every((v) => isCanonicalFieldResultShape(v))) &&
-            integerFields !== null &&
-            hasNumericIntegerExpectation(fields, integerFields)
-          ) {
-            expMode = "matched_plain_fields";
-          }
-        }
-      } else if (integerFields !== null && hasNumericIntegerExpectation(exp, integerFields)) {
-        expMode = "plain_expect";
+  function patchParserSpec(spec: unknown): void {
+    if (!isPlainObject(spec) || !Array.isArray(spec["tests"])) return;
+    for (const test of spec["tests"]) {
+      if (isPlainObject(test) && isPlainObject(test["expect"])) {
+        patchPlainExpectMap(test["expect"], spec);
       }
     }
+  }
 
-    const needInputSpans = hasExactFixtureFields(specVal);
-    const needSpecPatch =
-      specIsParserSpec && (integerFields !== null || needInputSpans) && specVal.tests.length > 0;
-    if (!needInputSpans && !needSpecPatch && expMode === "none") return;
-
-    const caseMembers = scanJsonObjectMemberSpans(raw, caseStart);
-    if (needInputSpans) rememberFixtureInput(raw, caseVal, caseMembers);
-    if (needSpecPatch) {
-      const specSpan = caseMembers.get("spec");
-      if (specSpan !== undefined && isPlainObject(specVal)) {
-        patchParserSpec(specVal, specSpan.start);
-      }
-    }
-
-    if (expMode === "none" || expKey === undefined || !hasPlainExp) return;
-    const expSpan = caseMembers.get(expKey);
-    if (expSpan === undefined || raw.charCodeAt(expSpan.start) !== 0x7b) return;
-
-    if (expMode === "plain_expect") {
-      patchPlainExpectMap(exp, expSpan.start, integerFields!);
+  function patchVectorCase(item: unknown): void {
+    if (!isPlainObject(item)) return;
+    const spec = item["spec"];
+    patchParserSpec(spec);
+    const exp = item["expect"] ?? item["expected"];
+    if (!isPlainObject(exp)) return;
+    if (typeof exp["matched"] !== "boolean") {
+      patchPlainExpectMap(exp, spec);
       return;
     }
-
-    const expMembers = scanJsonObjectMemberSpans(raw, expSpan.start);
-    const fieldsSpan = expMembers.get("fields");
-    if (fieldsSpan === undefined || raw.charCodeAt(fieldsSpan.start) !== 0x7b) return;
-    const fieldsObj = exp["fields"] as Record<string, unknown>;
-
-    if (expMode === "matched_plain_fields") {
-      patchPlainExpectMap(fieldsObj, fieldsSpan.start, integerFields!);
-      return;
-    }
-
-    const fieldMembers = scanJsonObjectMemberSpans(raw, fieldsSpan.start);
-    for (const [fieldName, fieldSpan] of fieldMembers) {
-      if (!hasOwn(fieldsObj, fieldName)) continue;
-      const fieldVal = fieldsObj[fieldName];
-      if (
-        !isPlainObject(fieldVal) ||
-        fieldVal["status"] !== "ok" ||
-        fieldVal["type"] !== "timestamp" ||
-        typeof fieldVal["value"] !== "number" ||
-        Object.keys(fieldVal).length !== 3
-      ) {
-        continue;
-      }
-      if (raw.charCodeAt(fieldSpan.start) !== 0x7b) continue;
-      const entryMembers = scanJsonObjectMemberSpans(raw, fieldSpan.start);
-      const valSpan = entryMembers.get("value");
-      if (valSpan === undefined || !isJsonNumberStart(raw.charCodeAt(valSpan.start))) {
-        continue;
-      }
-      applyExactIntegerLexeme(fieldVal, "value", raw.slice(valSpan.start, valSpan.end), "timestamp");
-    }
-  }
-
-  const rootStart = skipJsonWs(raw, 0);
-  if (Array.isArray(fast)) {
-    if (raw.charCodeAt(rootStart) === 0x5b) {
-      const elemSpans = scanJsonArrayElementSpans(raw, rootStart);
-      for (let i = 0; i < fast.length && i < elemSpans.length; i++) {
-        patchVectorCase(fast[i], elemSpans[i]!.start);
-      }
-    }
-    return fast;
-  }
-
-  if (!isPlainObject(fast)) {
-    return fast;
-  }
-
-  if (isParserSpecObject(fast)) {
-    patchParserSpec(fast, rootStart);
-    return fast;
-  }
-
-  const listKey = Array.isArray(fast["vectors"])
-    ? "vectors"
-    : Array.isArray(fast["cases"])
-      ? "cases"
-      : undefined;
-  if (listKey !== undefined) {
-    const list = fast[listKey] as unknown[];
-    if (raw.charCodeAt(rootStart) === 0x7b) {
-      const rootMembers = scanJsonObjectMemberSpans(raw, rootStart);
-      const listSpan = rootMembers.get(listKey);
-      if (listSpan !== undefined && raw.charCodeAt(listSpan.start) === 0x5b) {
-        const elemSpans = scanJsonArrayElementSpans(raw, listSpan.start);
-        for (let i = 0; i < list.length && i < elemSpans.length; i++) {
-          patchVectorCase(list[i], elemSpans[i]!.start);
+    if (!exp["matched"] || !isPlainObject(exp["fields"])) return;
+    const fields = exp["fields"];
+    const vals = Object.values(fields);
+    if (!isPlainObject(exp["spans"]) && vals.length > 0 && vals.every(isVectorFieldResultShape)) {
+      for (const rawEntry of vals) {
+        const entry: unknown = rawEntry;
+        if (!isDecodedObject(entry) || entry["status"] !== "ok") continue;
+        const source = numberSource(entry, "value", entry["value"]);
+        if (entry["type"] === "json") {
+          entry["value"] = exactJsonValue(entry["value"], source);
+        } else if (entry["type"] === "timestamp" && source !== undefined && Object.keys(entry).length === 3) {
+          applyExactIntegerLexeme(entry, "value", source, "timestamp");
         }
       }
+    } else if (!(vals.length > 0 && vals.every(isCanonicalFieldResultShape))) {
+      patchPlainExpectMap(fields, spec);
     }
-    return fast;
   }
 
-  patchVectorCase(fast, rootStart);
-  return fast;
+  if (Array.isArray(decoded)) {
+    for (const item of decoded) patchVectorCase(item);
+  } else if (isParserSpecObject(decoded)) {
+    patchParserSpec(decoded);
+  } else if (isPlainObject(decoded)) {
+    const list = Array.isArray(decoded["vectors"]) ? decoded["vectors"] : decoded["cases"];
+    if (Array.isArray(list)) {
+      for (const item of list) patchVectorCase(item);
+    } else patchVectorCase(decoded);
+  }
+  return decoded;
 }
 
 export function parseFixturePayload(rawText: string, sourceName = "fixture"): VectorCase[] {

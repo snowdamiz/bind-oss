@@ -8,8 +8,8 @@
     },
     "reference_ts_ms": 1795701600000
   },
-  "total_vectors": 761,
-  "sql_supported_count": 733,
+  "total_vectors": 777,
+  "sql_supported_count": 749,
   "sql_refused_count": 28,
   "suites": [
     {
@@ -79,10 +79,10 @@
       "suite": "08-structured-int64",
       "file": "suites/08-structured-int64.json",
       "description": "Exact typed structured Int64 inputs and expectations; explicit binary64 conversion boundaries",
-      "count": 74,
-      "sql_supported_count": 74,
+      "count": 90,
+      "sql_supported_count": 90,
       "sql_refused_count": 0,
-      "sha256": "f308506ff00d328ed4755a68647f06ed1b42c7cbd4c7c9d6afe4b2d6eedce65f"
+      "sha256": "69df6b9e905ba568d8824ce19b09a044a369c89c14221ebceb3324812616071a"
     }
   ]
 }

@@ -7,7 +7,7 @@ import { inspect } from "node:util";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { SCHEMAS_DIR, SPEC_ROOT, formatAjvErrors } from "./validate.mjs";
-import { exactJsonInt64, numberSource, parseJsonWithNumberSources } from "./lib/json-number-source.mjs";
+import { ExactDecimal, exactDecimalIdentity, exactJsonText, exactStructuredJson, exactJsonInt64, numberSource, parseJsonWithNumberSources } from "./lib/json-number-source.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const VECTORS_DIR = path.join(SPEC_ROOT, "vectors");
@@ -655,7 +655,7 @@ function lexJsonAt(line, pos) {
   if (stack.length !== 0 || inString) return null;
   const slice = line.slice(pos, i);
   try {
-    const parsed = JSON.parse(slice);
+    const parsed = parseJsonWithNumberSources(slice);
     return { raw: slice, parsedJson: parsed, nextPos: i };
   } catch {
     return null;
@@ -1067,7 +1067,12 @@ function parseInt64String(raw) {
   return { ok: true, value: bi };
 }
 
+function isJsonNumericScalar(value) {
+  return typeof value === "number" || typeof value === "bigint" || value instanceof ExactDecimal;
+}
+
 function toNumericDouble(val) {
+  if (val instanceof ExactDecimal) return Number(val.token);
   if (typeof val === "bigint") {
     return Number(val);
   }
@@ -1123,6 +1128,13 @@ function evaluateField(field, extracted, context) {
     curKind = "int";
   }
 
+  const entersJson = firstOp === undefined ? field.type === "json" :
+    firstOp.op === "cast" && firstOp.to === "json";
+  if (!extracted.fromHole && (typeof cur === "number" && entersJson || curKind === "json")) {
+    cur = exactStructuredJson(cur, extracted.numberSource);
+    curKind = "json";
+  }
+
   // Initial coercion from hole lexeme when hole has inherent numeric/json class.
   // Preserve original numeric semantics (Int64 check on int holes before scale,
   // integral float-to-int conversion, overflow checks) except when a float hole
@@ -1150,12 +1162,39 @@ function evaluateField(field, extracted, context) {
     if (!Number.isFinite(n)) return { status: "parse_error", code: "float_overflow" };
     cur = n;
     curKind = "float";
-  } else if (extracted.holeClass === "json" && field.type === "json") {
-    cur = extracted.parsedJson;
+  } else if (extracted.holeClass === "json" && field.type === "json" && firstOp === undefined) {
+    cur = exactStructuredJson(extracted.parsedJson);
     curKind = "json";
   }
 
   for (const tr of field.transforms ?? []) {
+    // A JSON value does not acquire a typed bool or text lane just because its
+    // decoded representation is a JavaScript boolean or string. Numeric JSON
+    // scalars alone can cross the numeric boundary; an explicit string cast
+    // serializes the JSON value, and another JSON cast is idempotent.
+    if (curKind === "json") {
+      switch (tr.op) {
+        case "cast":
+          if (tr.to === "json") continue;
+          if ((tr.to === "int" || tr.to === "float" || tr.to === "bool") && !isJsonNumericScalar(cur)) {
+            return { status: "parse_error", code: "cast_failed" };
+          }
+          break;
+        case "scale":
+        case "unit":
+          if (!isJsonNumericScalar(cur)) return { status: "parse_error", code: "type_mismatch" };
+          break;
+        case "parse_time":
+          if (!isJsonNumericScalar(cur)) return { status: "parse_error", code: "invalid_time" };
+          break;
+        case "lower":
+        case "enum_map":
+          return { status: "parse_error", code: "type_mismatch" };
+        case "mask":
+          if (tr.mode === "ip_prefix") return { status: "parse_error", code: "invalid_ip" };
+          break;
+      }
+    }
     switch (tr.op) {
       case "drop":
         return { status: "dropped" };
@@ -1255,7 +1294,8 @@ function evaluateField(field, extracted, context) {
       case "cast": {
         switch (tr.to) {
           case "string":
-            cur = typeof cur === "bigint" ? cur.toString(10) : String(cur);
+            cur = curKind === "json" ? exactJsonText(cur) :
+              typeof cur === "bigint" ? cur.toString(10) : String(cur);
             curKind = "string";
             if (generatedTag !== null && cur !== generatedTag) {
               generatedTag = null;
@@ -1266,6 +1306,16 @@ function evaluateField(field, extracted, context) {
               cur = cur ? 1n : 0n;
               curKind = "int";
             } else if (typeof cur === "bigint") {
+              if (cur < INT64_MIN || cur > INT64_MAX) {
+                return { status: "parse_error", code: "int_overflow" };
+              }
+              curKind = "int";
+            } else if (cur instanceof ExactDecimal) {
+              const exact = exactJsonInt64(cur.token);
+              if (exact.kind !== "int") {
+                return { status: "parse_error", code: exact.kind === "overflow" ? "int_overflow" : "cast_failed" };
+              }
+              cur = exact.value;
               curKind = "int";
             } else if (typeof cur === "number") {
               if (!Number.isFinite(cur) || !Number.isInteger(cur)) {
@@ -1291,8 +1341,9 @@ function evaluateField(field, extracted, context) {
             if (typeof cur === "number") {
               if (!Number.isFinite(cur)) return { status: "parse_error", code: "float_overflow" };
               curKind = "float";
-            } else if (typeof cur === "bigint") {
-              cur = Number(cur);
+            } else if (typeof cur === "bigint" || cur instanceof ExactDecimal) {
+              cur = Number(cur instanceof ExactDecimal ? cur.token : cur);
+              if (!Number.isFinite(cur)) return { status: "parse_error", code: "float_overflow" };
               curKind = "float";
             } else if (typeof cur === "string") {
               if (!FLOAT_FULL_RE.test(cur)) {
@@ -1309,6 +1360,13 @@ function evaluateField(field, extracted, context) {
           }
           case "bool": {
             if (typeof cur === "boolean") {
+              curKind = "bool";
+            } else if (cur instanceof ExactDecimal) {
+              const exact = exactJsonInt64(cur.token);
+              if (exact.kind !== "int" || (exact.value !== 0n && exact.value !== 1n)) {
+                return { status: "parse_error", code: "cast_failed" };
+              }
+              cur = exact.value === 1n;
               curKind = "bool";
             } else if (typeof cur === "bigint") {
               if (cur === 1n) cur = true;
@@ -1340,7 +1398,8 @@ function evaluateField(field, extracted, context) {
             } else {
               let parsed;
               try {
-                parsed = JSON.parse(cur);
+                parsed = parseJsonWithNumberSources(cur);
+                parsed = exactStructuredJson(parsed, typeof parsed === "number" ? cur.trim() : undefined);
               } catch {
                 return { status: "parse_error", code: "invalid_json" };
               }
@@ -1404,7 +1463,16 @@ function evaluateField(field, extracted, context) {
       }
 
       case "parse_time": {
-        const tsMs = parseTimeValue(cur, tr.format, context);
+        let epoch = cur;
+        if (cur instanceof ExactDecimal) {
+          if (tr.format === "unix_s") epoch = cur.token;
+          else if (["unix_ms", "unix_us", "unix_ns"].includes(tr.format)) {
+            const exact = exactJsonInt64(cur.token);
+            if (exact.kind !== "int") return { status: "parse_error", code: "invalid_time" };
+            epoch = exact.value;
+          }
+        }
+        const tsMs = parseTimeValue(epoch, tr.format, context);
         if (tsMs === null || !Number.isSafeInteger(tsMs)) {
           return { status: "parse_error", code: "invalid_time" };
         }
@@ -1429,7 +1497,12 @@ function evaluateField(field, extracted, context) {
     return { status: "redacted", token: generatedTag };
   }
 
-  // Final field type conversion and canonical result encoding
+  // Final field type conversion and canonical result encoding. In particular,
+  // a JSON string parsed from a text hole is no longer an untyped hole lexeme.
+  if (curKind === "json" && field.type !== "json" &&
+      (!(field.type === "int" || field.type === "float") || !isJsonNumericScalar(cur))) {
+    return { status: "parse_error", code: "type_mismatch" };
+  }
   switch (field.type) {
     case "string":
     case "enum": {
@@ -1439,7 +1512,13 @@ function evaluateField(field, extracted, context) {
       return { status: "ok", type: field.type, value: cur };
     }
     case "int": {
+      if (cur instanceof ExactDecimal) {
+        const exact = exactJsonInt64(cur.token);
+        if (exact.kind !== "int") return { status: "parse_error", code: exact.kind === "overflow" ? "int_overflow" : "type_mismatch" };
+        cur = exact.value;
+      }
       if (typeof cur === "bigint") {
+        if (cur < INT64_MIN || cur > INT64_MAX) return { status: "parse_error", code: "int_overflow" };
         return { status: "ok", type: "int", value: cur.toString(10) };
       }
       if (typeof cur === "number") {
@@ -1464,8 +1543,8 @@ function evaluateField(field, extracted, context) {
         if (!Number.isFinite(cur)) return { status: "parse_error", code: "float_overflow" };
         return { status: "ok", type: "float", value: float64ToHex(cur) };
       }
-      if (typeof cur === "bigint") {
-        const n = Number(cur);
+      if (typeof cur === "bigint" || cur instanceof ExactDecimal) {
+        const n = Number(cur instanceof ExactDecimal ? cur.token : cur);
         if (!Number.isFinite(n)) return { status: "parse_error", code: "float_overflow" };
         return { status: "ok", type: "float", value: float64ToHex(n) };
       }
@@ -1600,7 +1679,9 @@ export function evaluateVector(spec, input, context) {
           value: h.raw,
           parsedJson: h.parsedJson,
           holeClass: h.holeClass,
-          kind: h.holeClass === "json" ? "json" : "string",
+          // Every hole starts as captured text. The JSON lexer also validates
+          // the parsed value, but only a JSON conversion enters the JSON lane.
+          kind: "string",
           tokenInfo: h.tokenInfo,
           fromHole: true,
         };
@@ -1644,6 +1725,11 @@ function deepEqual(rootA, rootB) {
   while (stack.length > 0) {
     const [a, b] = stack.pop();
     if (Object.is(a, b)) continue;
+    if (a instanceof ExactDecimal || b instanceof ExactDecimal || typeof a === "bigint" || typeof b === "bigint") {
+      const left = exactDecimalIdentity(a);
+      if (left === undefined || left !== exactDecimalIdentity(b)) return false;
+      continue;
+    }
     if (typeof a !== typeof b || a === null || b === null) return false;
     if (Array.isArray(a) !== Array.isArray(b)) return false;
     if (Array.isArray(a)) {
@@ -1781,9 +1867,14 @@ export function validateVectorSuiteDocument(suiteDoc, validator) {
       ...(vec.context ?? {}),
     };
     const actual = evaluateVector(vec.spec, vec.input, ctx);
-    if (!deepEqual(actual, vec.expected)) {
+    const exactExpected = vec.expected.matched
+      ? { ...vec.expected, fields: Object.fromEntries(Object.entries(vec.expected.fields).map(([name, f]) =>
+          [name, f.status === "ok" && f.type === "json"
+            ? { ...f, value: exactStructuredJson(f.value, numberSource(f, "value")) } : f])) }
+      : vec.expected;
+    if (!deepEqual(actual, exactExpected)) {
       errors.push(
-        `${vec.id}: reference evaluator mismatch:\n  expected: ${formatDiagnosticPreview(vec.expected)}\n  actual:   ${formatDiagnosticPreview(actual)}`
+        `${vec.id}: reference evaluator mismatch:\n  expected: ${formatDiagnosticPreview(exactExpected)}\n  actual:   ${formatDiagnosticPreview(actual)}`
       );
     }
 
@@ -1807,10 +1898,14 @@ export function validateVectorSuiteDocument(suiteDoc, validator) {
       }
       const expected = { ...tc.expect };
       for (const field of vec.spec.fields) {
-        // Only declared Int64 fields interpret expectations exactly. Numbers
-        // nested in JSON expectations, scale operands and timestamps remain
-        // in their existing domains. A numeric expectation that rounded to
-        // an integer must still be rejected when the source was fractional.
+        if (field.type === "json") {
+          if (Object.hasOwn(expected, field.name)) {
+            expected[field.name] = exactStructuredJson(expected[field.name], numberSource(tc.expect, field.name));
+          }
+          continue;
+        }
+        // Typed Int64 expectations still check integrality before range.
+        // Scale operands and timestamps retain their existing domains.
         if (field.type !== "int" || typeof expected[field.name] !== "number") continue;
         const source = numberSource(tc.expect, field.name);
         if (source === undefined) continue;
