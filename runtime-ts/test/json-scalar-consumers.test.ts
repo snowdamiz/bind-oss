@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { it } from "vitest";
 import {
-  evaluateFieldValue, parseExactJson, parseFixturePayload, parseRecord, runVectorCases, toVectorResult,
+  evaluateFieldValue, ExactJsonNumber, parseExactJson, parseFixturePayload, parseRecord, runVectorCases, stringifyVectorJson, toVectorResult,
   type ParserField, type ParserSpec, type RuntimeOptions, type Transform,
 } from "../src/index.js";
 
@@ -160,4 +160,74 @@ it("uses the existing exact integral timestamp runtime lane after JSON casting",
   const explicitOverflow = evaluateFieldValue(excess, explicit, {});
   assert.ok(explicitOverflow.status === "error");
   assert.equal(explicitOverflow.code, "INVALID_TIMESTAMP");
+});
+
+it("keeps binary64 tie text distinct from preserved source JSON spelling and typed text", () => {
+  const raw = "1000000000000000.2500";
+  const value = Buffer.from("430c6bf526340002", "hex").readDoubleBE();
+  const directHash = field("hash", "string", [hash]);
+  const jsonHash = field("hash", "string", [json, hash]);
+  const floatString = field("string", "string", [{ op: "cast", to: "float" }, { op: "cast", to: "string" }]);
+  const jsonString = field("string", "string", [json, { op: "cast", to: "string" }]);
+  const directString = field("string", "string", [{ op: "cast", to: "string" }]);
+
+  for (const input of [value, new ExactJsonNumber(raw)]) {
+    assert.deepEqual(evaluateFieldValue(input, directHash, opts), {
+      status: "ok", value: "<user:a3175d10dde41e9c>", pseudonymized: true,
+    });
+  }
+  assert.deepEqual(evaluateFieldValue(-value, directHash, opts), {
+    status: "ok", value: "<user:fd714fbe6ddbed1d>", pseudonymized: true,
+  });
+  assert.deepEqual(evaluateFieldValue(raw, directHash, opts), {
+    status: "ok", value: tag(raw), pseudonymized: true,
+  });
+  assert.deepEqual(evaluateFieldValue(raw, jsonHash, opts), {
+    status: "ok", value: "<user:a3175d10dde41e9c>", pseudonymized: true,
+  });
+  assert.deepEqual(evaluateFieldValue(raw, floatString, {}), {
+    status: "ok", value: "1000000000000000.3",
+  });
+  assert.deepEqual(evaluateFieldValue(raw, jsonString, {}), { status: "ok", value: raw });
+
+  const fixtureSpec: ParserSpec = { ...spec, fields: [
+    { ...directString, id: "fld_direct", name: "direct" },
+    { ...jsonString, id: "fld_json", name: "json" },
+    { ...floatString, id: "fld_float", name: "float" },
+  ] };
+  for (const [source, floatText] of [
+    ["1.00", "1"], ["-0.0", "0"], ["4.2e1", "42"], ["1e-6", "0.000001"],
+    ["1e21", "1e+21"], [raw, "1000000000000000.3"],
+  ] as const) {
+    const fixture = JSON.stringify({ spec: fixtureSpec, input: ["RAW"] }).replace('"RAW"', source);
+    const result = runVectorCases(parseFixturePayload(fixture)).vectorResults[0]?.result;
+    assert.ok(result && result.matched);
+    assert.deepEqual(result.fields, {
+      direct: { status: "ok", type: "string", value: source },
+      json: { status: "ok", type: "string", value: source },
+      float: { status: "ok", type: "string", value: floatText },
+    });
+  }
+  const nested = ' { "n" : [1.00,-0.0,4.2e1,1e-6,1e21] } ';
+  assert.deepEqual(evaluateFieldValue(nested, jsonString, {}), {
+    status: "ok", value: '{"n":[1.00,-0.0,4.2e1,1e-6,1e21]}',
+  });
+  assert.equal(stringifyVectorJson(parseExactJson("1.00")), "1");
+  assert.deepEqual(evaluateFieldValue(new ExactJsonNumber("1e309"), directHash, opts).status, "error");
+});
+
+it("unit multiplies represented binary64 even when the output is Int64", () => {
+  const unit = { op: "unit", from: "s", to: "ms" } satisfies Transform;
+  const target = field("amount", "int", [unit]);
+  const exact = 9007199254740993n;
+  const expected = 9007199254740992000n;
+  assert.deepEqual(evaluateFieldValue(exact, target, {}), {
+    status: "ok", value: expected, int64: expected,
+  });
+  assert.deepEqual(evaluateFieldValue(exact, field("amount", "int", [json, unit]), {}), {
+    status: "ok", value: expected, int64: expected,
+  });
+  assert.deepEqual(evaluateFieldValue(exact, field("amount", "int", [{ op: "cast", to: "int" }, unit]), {}), {
+    status: "ok", value: expected, int64: expected,
+  });
 });

@@ -26,9 +26,10 @@ import {
   computeInnerPseudonymBytes,
   computeOuterPseudonymTag,
 } from "./hmac.js";
-import { stringifyVectorJson } from "./canonical.js";
+import { stringifySourceJson } from "./canonical.js";
+import { canonicalFloatText } from "./float-text.js";
 import { parseExactJsonInteger } from "./json-integer.js";
-import { ExactJsonNumber, parseExactJson } from "./json-number.js";
+import { ExactJsonNumber, parseExactJson, parseSourceJson } from "./json-number.js";
 import { maskIpPrefix } from "./ip.js";
 import {
   containsInnerEdgeTokenString,
@@ -234,13 +235,14 @@ function parseBoolString(str: string, extended: boolean): boolean | null {
 
 function parseJsonString(
   str: string,
+  preserveSpelling = false,
 ): { readonly ok: true; readonly value: JsonValue } | { readonly ok: false } {
   const bytes = encodeUtf8(str);
   if (!isValidJsonValueBytes(bytes)) {
     return { ok: false };
   }
   try {
-    return { ok: true, value: parseExactJson(str) };
+    return { ok: true, value: preserveSpelling ? parseSourceJson(str) : parseExactJson(str) };
   } catch {
     return { ok: false };
   }
@@ -402,6 +404,7 @@ function applySingleTransform(
   tx: Transform,
   field: ParserField,
   options: RuntimeOptions,
+  observesSpelling: boolean,
 ):
   | { readonly next: PipelineValue }
   | { readonly terminal: TransformOutcome } {
@@ -494,8 +497,8 @@ function applySingleTransform(
         if (!Number.isFinite(val.value)) {
           return { terminal: err("FLOAT_OVERFLOW", "Cannot hash non-finite number") };
         }
-        hashInput = String(val.value);
-      } else if (val.kind === "json") {
+        hashInput = canonicalFloatText(val.value);
+      } else if (val.kind === "json" || val.kind === "decimal") {
         // JSON-tagged numbers hash their finite binary64 representation,
         // not their exact serialization. JSON strings are not typed text.
         if (typeof val.value === "boolean") {
@@ -505,16 +508,11 @@ function applySingleTransform(
           if (!numeric.ok) {
             return { terminal: err("EXPECTED_STRING", "Cannot hash a non-finite or nonnumeric JSON scalar") };
           }
-          hashInput = String(numeric.value);
+          hashInput = canonicalFloatText(numeric.value);
         }
-      } else if (val.kind === "decimal") {
-        hashInput = ExactJsonNumber.tokenOf(val.value);
-      } else if (val.kind === "bool") {
-        hashInput = val.value ? "true" : "false";
       } else {
-        return {
-          terminal: err("EXPECTED_STRING", `hash transform requires a scalar value, got ${val.kind}`),
-        };
+        const bool: Extract<PipelineValue, { kind: "bool" }> = val;
+        hashInput = bool.value ? "true" : "false";
       }
 
       const declaredKind =
@@ -652,33 +650,10 @@ function applySingleTransform(
         return { next: { kind: "float", value: num.value } };
       }
 
-      // Preserve exact Int64 arithmetic when multiplying an exact integer by an exact integer ratio
+      // Integer-ratio conversions still operate on binary64, even when
+      // the declared field later finalizes as an Int64.
       if (fromFactor % toFactor === 0n) {
         const mul = fromFactor / toFactor;
-        if (field.type === "int") {
-          let exactInt: bigint | null = null;
-          if (val.kind === "int") {
-            exactInt = val.value;
-          } else if (val.kind === "number" && Number.isInteger(val.value)) {
-            exactInt = BigInt(val.value);
-          } else if (val.kind === "decimal") {
-            const parsedInt = decimalInt64(val.value);
-            if (parsedInt.ok) exactInt = parsedInt.value;
-            else if (parsedInt.code === "INT64_OVERFLOW") {
-              return { terminal: err("INT64_OVERFLOW", "unit conversion overflows Int64") };
-            }
-          } else if (val.kind === "text") {
-            const parsedInt = parseStrictInt64(val.value);
-            if (parsedInt.ok) exactInt = parsedInt.value;
-          }
-          if (exactInt !== null) {
-            const prod = exactInt * mul;
-            if (prod < INT64_MIN || prod > INT64_MAX) {
-              return { terminal: err("INT64_OVERFLOW", "unit conversion overflows Int64") };
-            }
-            return { next: { kind: "int", value: prod } };
-          }
-        }
         const num = toDouble(val, true);
         if (!num.ok) return { terminal: err(num.code, num.message) };
         const res = num.value * Number(mul);
@@ -765,13 +740,13 @@ function applySingleTransform(
               if (!Number.isFinite(val.value)) {
                 return { terminal: err("FLOAT_OVERFLOW", "Cannot cast non-finite number to string") };
               }
-              return { next: { kind: "string", value: String(val.value) } };
+              return { next: { kind: "string", value: canonicalFloatText(val.value) } };
             case "decimal":
-              return { next: { kind: "string", value: ExactJsonNumber.tokenOf(val.value) } };
+              return { next: { kind: "string", value: ExactJsonNumber.sourceTokenOf(val.value) } };
             case "bool":
               return { next: { kind: "string", value: val.value ? "true" : "false" } };
             case "json":
-              return { next: { kind: "string", value: stringifyVectorJson(val.value) } };
+              return { next: { kind: "string", value: stringifySourceJson(val.value) } };
           }
           break;
         }
@@ -881,7 +856,7 @@ function applySingleTransform(
         case "json": {
           if (val.kind === "json") return { next: val };
           if (isStringLike(val)) {
-            const parsed = parseJsonString(val.value);
+            const parsed = parseJsonString(val.value, observesSpelling);
             if (!parsed.ok) {
               return {
                 terminal: err("INVALID_JSON", `Cannot parse "${val.value}" as JSON`),
@@ -1252,8 +1227,18 @@ export function evaluateFieldValue(
   } else {
     return err("INVALID_SPEC", `Unsupported input value type: ${typeof rawValue}`);
   }
+  // Source spelling is observable only until the last explicit string cast.
+  // Keep the ordinary JSON output representation for value-only paths.
+  let lastStringCast = -1;
+  for (let i = transforms.length - 1; i >= 0; i--) {
+    const tx = transforms[i]!;
+    if (tx.op === "cast" && tx.to === "string") {
+      lastStringCast = i;
+      break;
+    }
+  }
   for (let i = 0; i < transforms.length; i++) {
-    const res = applySingleTransform(current, transforms[i]!, field, options);
+    const res = applySingleTransform(current, transforms[i]!, field, options, i < lastStringCast);
     if ("terminal" in res) {
       return res.terminal;
     }

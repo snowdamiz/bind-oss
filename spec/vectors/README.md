@@ -17,6 +17,7 @@ Self-contained, deterministic golden conformance vectors for Bind's four parser 
 | [`suites/07-boundaries-unicode-adjacent-large.json`](./suites/07-boundaries-unicode-adjacent-large.json) | Canonical `order.paid` example, zero-field static text, regex metacharacter literals, adjacent holes (including non-backtracking overlap cases), UTF-8 non-ASCII cases (`U+00A0`, `U+3000`, combining marks, emoji, ZWJ clusters), exact 65,536-byte (64 KiB) records, and multi-field isolation. |
 | [`suites/08-structured-int64.json`](./suites/08-structured-int64.json) | Exact numeric JSON source conversion for structured implicit Int64 and leading `cast(int)` fields, integer test expectations, last-wins duplicate object members, and binary64 conversion boundaries. |
 | [`suites/09-json-scalar-consumers.json`](./suites/09-json-scalar-consumers.json) | Exact numeric bool conversion, scalar-only JSON hash dispatch, canonical finite binary64 hash preimages, and tag identity across repeated casts/hash, non-string finalization and drop. |
+| [`suites/10-float-text-and-json-spelling.json`](./suites/10-float-text-and-json-spelling.json) | Exact shortest-decimal midpoint witnesses, adjacent binary64 values, signed/subnormal controls, wire numeric spelling, explicit Int64 hash and reduced binary64 unit conversion. |
 
 ## Canonical Result Encoding
 
@@ -60,6 +61,15 @@ Canonical value encoding for `status: "ok"`:
 - Hash accepts JSON-tagged booleans as `true`/`false` and JSON-tagged numbers as canonical finite binary64 text (for example `4.2e1` hashes `42`, `-0.0` hashes `0`, and `1e21` hashes `1e+21`). JSON-tagged strings, arrays, objects and null fail with `type_mismatch`; hash does not implicitly unquote or serialize them. A direct JSON number fixture uses the same finite binary64 hash convention, while ordinary typed text and an explicit Int64 cast keep their own preimages. Explicit `cast(string)` remains a separate operation. A valid JSON token overflowing binary64 fails the numeric hash lane with `type_mismatch`, without changing direct JS-number invalid-input handling.
 - Suite 09 uses authored hash preimages and independent HMAC expectations, and pins exact bool failures even where hash's binary64 representation rounds to zero or one. It includes repeated JSON casts, tag-preserving string transforms and repeated hash, non-string redaction, terminal drop and missing-value controls. Neither the previous eight suite files nor their expectations are changed.
 
+### Binary64 text and exact JSON source spelling
+
+- Numeric hash preimages and explicit float-to-string casts use the incumbent binary64 shortest-decimal convention: the nearest shortest decimal, ties away from zero, fixed notation for powers -6 through 20, signed scientific notation otherwise, and zero spelled `0`. For binary64 bits `430c6bf526340002` (exact value `1000000000000000.25`), the spelling is `1000000000000000.3`, not JavaScript's even-tie `1000000000000000.2`. Negative values select the corresponding negative spelling. The runtime and reference each test an exact dyadic/decimal midpoint before incrementing a lower-even shortest coefficient; no approximate distance or tolerance is used.
+- Source numeric spelling is retained separately from exact decimal comparison and binary64 conversion. Explicit JSON-to-string casts preserve numeric tokens such as `1.00`, `-0.0`, `4.2e1`, `1e-6`, and `1e21`, including within nested JSON values. Direct numeric fixture string casts also retain the original token. Canonical vector JSON output and exact JSON equality are unchanged. The public parsed-number API still returns native numbers or BigInts where exact; already-decoded programmatic numbers cannot recover discarded source spelling.
+- The numeric `ExactJsonNumber` wrapper hashes the same finite binary64 representation as a direct numeric fixture. A typed string continues to hash its literal bytes; explicit Int64 and typed BigInt hash their exact integer decimal. JSON-tagged numbers take the binary64 hash lane even when their internal exact representation is a BigInt. Explicit string casts serialize their source spelling, not the float hash preimage.
+- The reduced `unit` ratio is evaluated on binary64 regardless of the final field type. After an exact Int64 cast of `9007199254740993`, multiplying seconds by 1000 observes the represented binary64 integer and yields `9007199254740992000`, not an exact BigInt product. This is the existing reduced arithmetic contract, not a new factor or timestamp domain.
+- Suite 10 appends independently authored preimages, exact source spelling and bit patterns for midpoint, adjacent, signed, notation and subnormal cases, plus typed-int and unit controls. Earlier vectors remain unchanged.
+
+
 ### Open cross-runtime domain decisions (P2 follow-up)
 
 Sections 5 and 17 of the Bind plan require one binary64 operation for `scale` with a nonzero integer operand and exact integer-millisecond timestamp comparison, but do not define a common maximum operand or timestamp range. The following are **proposals, not new validation rules**:
@@ -81,18 +91,7 @@ golden vector chooses an implicit JSON numeric timestamp result here.
 
 Other source-kind re-entry gaps need separate cross-runtime agreement:
 
-- Numeric JSON-to-string serialization versus the original source spelling:
-  the public exact JSON serialization normalizes representable numeric
-  lexemes (e.g. `1.00` to `1`, `4.2e1` to `42`). Other runtimes can
-  retain the original numeric lexeme. Explicit string casts and their
-  downstream hash preimages are not changed here.
-- The public programmatic `ExactJsonNumber` input without a JSON cast has an
-  existing lexical-hash regression expectation, distinct from the direct
-  fixture numeric lane and from the canonical binary64 JSON-tagged hash
-  lane. Its direct API behavior is unchanged pending agreement on whether
-  the exact-wrapper preimage is intended to be identical to the wire
-  numeric preimage. Explicit Int64 casts and direct JS Number/BigInt APIs
-  also retain their existing behavior.
+- Generated JSON decimal spelling after a typed float is converted back to JSON is distinct from an original JSON source token. The representation of a newly generated JSON number, including its later explicit string conversion or timestamp re-entry, still needs cross-runtime agreement. The source-spelling and binary64 hash/float-string fixes do not choose that policy.
 - Finalization after an explicit Int64 or binary64 transform is distinct
   from finalization of a JSON-tagged number. The runtimes differ on final
   bool from typed int/float and final timestamp from float; timestamp

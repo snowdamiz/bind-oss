@@ -223,7 +223,7 @@ it("preserves exact JSON siblings without recovering a prior integer after binar
     rounded: okInt(String(n)), scaleFirst: okInt(String(n)), scaleAfter: okInt(String(n)),
     float: { status: "ok", type: "float", value: float64ToHex(n) },
     castFloat: { status: "ok", type: "float", value: float64ToHex(n) },
-    string: { status: "ok", type: "string", value: String(n) },
+    string: { status: "ok", type: "string", value: "9007199254740993" },
     bool: error("cast_failed"), json: { status: "ok", type: "json", value: 9007199254740993n },
     ts: { status: "ok", type: "timestamp", value: BigInt(n) },
   } });
@@ -330,7 +330,9 @@ it("parses exact JSON holes and explicit JSON casts through the public parser AP
   assert.ok(text.matched && cast.matched);
   assert.equal(stringifyVectorJson(text.fields["as_json"]), `{"status":"ok","type":"json","value":${expected}}`);
   assert.deepEqual(cast.fields["as_json"], text.fields["as_json"]);
-  assert.deepEqual(cast.fields["encoded"], { status: "ok", type: "string", value: expected });
+  // The vector JSON value is canonically serialized, while an explicit
+  // JSON-to-string cast preserves the source number spellings.
+  assert.deepEqual(cast.fields["encoded"], { status: "ok", type: "string", value: json });
 });
 
 it("preserves public JSON numeric values, deep nesting and invalid-token rejection", () => {
@@ -410,12 +412,14 @@ it("converts exact numeric scalars only at the requested typed boundary", () => 
     };
     assert.deepEqual(toVectorResult(parseRecord(parserSpec, [parseExactJson(source)])),
       { matched: true, fields: expected });
-    // Ordinary decoded fixtures preserve their existing typed-sibling semantics.
-    // Their explicit JSON lane still has access to the source token.
+    // Wire fixtures still have the original numeric token: explicit string
+    // casts preserve its spelling, and bool checks exact zero/one. Only
+    // the leading float conversion observes the rounded binary64 value.
     const result = runVectorCases(parseFixturePayload(rawCase(parserSpec, `[${source}]`))).vectorResults[0]!.result;
     assert.deepEqual(result, { matched: true, fields: {
-      ...expected, string: { status: "ok", type: "string", value: String(rounded) },
-      bool: { status: "ok", type: "bool", value: rounded === 1 },
+      ...expected,
+      string: { status: "ok", type: "string", value: source },
+      json_string: { status: "ok", type: "string", value: source },
     } }, source);
   }
 });
@@ -448,9 +452,11 @@ it("keeps non-float exact decimal boundaries distinct from rounding and overflow
   assert.deepEqual(evaluateFieldValue(exact, unit, {}), { status: "ok", value: 1000 });
   const hashField = field("hash", from, "string", [{ op: "hash", kind: "hash" }]);
   const opts = { hashKeys: { edgeKey: "local-test-edge", serverKey: "local-test-server" } };
-  assert.deepEqual(evaluateFieldValue(exact, hashField, opts),
+  // The numeric JSON lane hashes canonical finite binary64 text, while
+  // a typed string hashes its literal bytes and explicit Int64 stays exact.
+  assert.deepEqual(evaluateFieldValue(exact, hashField, opts), evaluateFieldValue(1, hashField, opts));
+  assert.notDeepEqual(evaluateFieldValue(exact, hashField, opts),
     evaluateFieldValue("1.000000000000000000001", hashField, opts));
-  assert.notDeepEqual(evaluateFieldValue(exact, hashField, opts), evaluateFieldValue(1, hashField, opts));
 
   // Ordinary round-trippable JSON results remain natively serializable.
   const jsonField = field("n", from, "json");

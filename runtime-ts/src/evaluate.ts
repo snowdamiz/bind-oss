@@ -39,7 +39,7 @@ import {
 import { resolveReferenceYear } from "./time.js";
 import { evaluateFieldValue, type TransformOutcome } from "./transforms.js";
 import { encodeUtf8, hasOwn, INT64_MAX, INT64_MIN } from "./utf8.js";
-import { exactJsonValue, numberSource } from "./json-number.js";
+import { ExactJsonNumber, exactJsonValue, numberSource } from "./json-number.js";
 import { parseExactJsonInteger } from "./json-integer.js";
 
 interface CompiledField {
@@ -113,6 +113,12 @@ function evaluateBoundFieldValue(
     }
   }
   const first = field.transforms?.[0];
+  if (first?.op === "cast" && first.to === "string" && typeof value === "number") {
+    const source = numberLexeme?.(record, path, value);
+    if (source !== undefined) {
+      return evaluateFieldValue(new ExactJsonNumber(source), field, options);
+    }
+  }
   if (first?.op === "cast" && first.to === "bool" && typeof value === "number") {
     const source = numberLexeme?.(record, path, value);
     if (source !== undefined) {
@@ -130,7 +136,8 @@ function evaluateBoundFieldValue(
   const entersJson = first === undefined ? field.type === "json" : first.op === "cast" && first.to === "json";
   if (entersJson || (value !== null && typeof value === "object")) {
     const source = typeof value === "number" ? boundNumberSource(record, path, value) : undefined;
-    return evaluateFieldValue(exactJsonValue(value, source), field, options);
+    const observesSpelling = field.transforms?.some((tx) => tx.op === "cast" && tx.to === "string") ?? false;
+    return evaluateFieldValue(exactJsonValue(value, source, observesSpelling), field, options);
   }
   return evaluateFieldValue(value, field, options);
 }

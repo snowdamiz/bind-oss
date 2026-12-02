@@ -8,8 +8,8 @@
     },
     "reference_ts_ms": 1795701600000
   },
-  "total_vectors": 868,
-  "sql_supported_count": 840,
+  "total_vectors": 933,
+  "sql_supported_count": 905,
   "sql_refused_count": 28,
   "suites": [
     {
@@ -92,6 +92,15 @@
       "sql_supported_count": 91,
       "sql_refused_count": 0,
       "sha256": "0127a93c06c7242406339683d450a5301890adbee766b2834ec33fe0fd1e3e22"
+    },
+    {
+      "suite": "10-float-text-and-json-spelling",
+      "file": "suites/10-float-text-and-json-spelling.json",
+      "description": "Incumbent binary64 nearest-shortest text with midpoint ties away from zero, source JSON spelling, and binary64 unit conversion",
+      "count": 65,
+      "sql_supported_count": 65,
+      "sql_refused_count": 0,
+      "sha256": "7cd17fd42ebb7ebe40895f41ae82e9f3bf271c09e9250220613b7ca957e0a5bf"
     }
   ]
 }

@@ -179,7 +179,7 @@ export function exactJsonText(root) {
       continue;
     }
     const value = item.value;
-    if (value instanceof ExactDecimal) out.push(exactDecimalText(value));
+    if (value instanceof ExactDecimal) out.push(value.token);
     else if (typeof value === "bigint") out.push(value.toString());
     else if (Object.is(value, -0)) out.push("-0");
     else if (value === null || typeof value !== "object") out.push(JSON.stringify(value));
@@ -199,8 +199,15 @@ export function exactJsonText(root) {
   return out.join("");
 }
 
-function exactStructuredNumber(value, source) {
+function exactStructuredNumber(value, source, preserveSpelling) {
   if (source === undefined) return value;
+  // The public reference's default projection still produces native
+  // numbers where exact. The pipeline separately retains source spelling
+  // when an explicit string cast could observe a different lexeme.
+  if (preserveSpelling) {
+    const lexical = new ExactDecimal(source);
+    if (exactDecimalText(lexical) !== source) return lexical;
+  }
   const identity = decimalIdentity(source);
   if (exactDecimalIdentity(value) === identity &&
       (!Number.isInteger(value) || Object.is(value, -0) ||
@@ -216,8 +223,8 @@ function exactStructuredNumber(value, source) {
   return new ExactDecimal(source);
 }
 
-export function exactStructuredJson(value, source) {
-  if (typeof value === "number") return exactStructuredNumber(value, source);
+export function exactStructuredJson(value, source, preserveSpelling = false) {
+  if (typeof value === "number") return exactStructuredNumber(value, source, preserveSpelling);
   if (value === null || typeof value !== "object" || value instanceof ExactDecimal) return value;
   const copy = (node) => Array.isArray(node) ? [...node] : { ...node };
   const result = copy(value);
@@ -227,7 +234,7 @@ export function exactStructuredJson(value, source) {
     const [node, output] = pending.pop();
     for (const [key, child] of Object.entries(node)) {
       if (typeof child === "number") {
-        output[key] = exactStructuredNumber(child, numberSource(node, key));
+        output[key] = exactStructuredNumber(child, numberSource(node, key), preserveSpelling);
       } else if (child !== null && typeof child === "object" && !(child instanceof ExactDecimal)) {
         if (!copies.has(child)) {
           copies.set(child, copy(child));
