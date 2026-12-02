@@ -533,6 +533,7 @@ it("keeps JSON numeric scalar conversion boundaries distinct from other JSON kin
     field("unit", from, "float", [json, { op: "unit", from: "s", to: "ms" }]),
     field("seconds", from, "timestamp", [json, { op: "parse_time", format: "unix_s" }]),
     field("millis", from, "timestamp", [json, { op: "parse_time", format: "unix_ms" }]),
+    field("implicit_timestamp", from, "timestamp", [json]),
     field("lower", from, "string", [json, { op: "lower" }]),
     field("enum", from, "enum", [json, { op: "enum_map", map: {}, default: "fallback" }]),
     field("mask", from, "string", [json, { op: "mask", kind: "redacted" }]),
@@ -547,6 +548,10 @@ it("keeps JSON numeric scalar conversion boundaries distinct from other JSON kin
   assert.deepEqual(record.fields["unit"], { status: "ok", type: "float", value: float64ToHex(1.001 * 1000) });
   assert.deepEqual(record.fields["seconds"], { status: "ok", type: "timestamp", value: 1001 });
   assert.deepEqual(record.fields["millis"], error("invalid_time"));
+  assert.deepEqual(record.fields["implicit_timestamp"], error("type_mismatch"));
+  const implicit = toVectorResult(parseRecord(parserSpec, [parseExactJson("1")]));
+  assert.ok(implicit.matched);
+  assert.deepEqual(implicit.fields["implicit_timestamp"], error("type_mismatch"));
   assert.deepEqual(record.fields["lower"], error("type_mismatch"));
   assert.deepEqual(record.fields["enum"], error("type_mismatch"));
   assert.deepEqual(record.fields["mask"], { status: "redacted", token: "<redacted>" });

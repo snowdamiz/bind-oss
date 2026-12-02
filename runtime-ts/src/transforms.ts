@@ -925,7 +925,7 @@ function finalizeFieldType(
     return { status: "redacted", token: val.value };
   }
 
-  if (targetType === "int" || targetType === "float" || targetType === "timestamp") {
+  if (targetType === "int" || targetType === "float") {
     val = numericJsonScalar(val);
   }
   switch (targetType) {
