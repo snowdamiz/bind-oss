@@ -201,12 +201,14 @@ export function exactJsonText(root) {
 
 function exactStructuredNumber(value, source) {
   if (source === undefined) return value;
-  if (exactDecimalIdentity(value) === decimalIdentity(source)) return value;
+  const identity = decimalIdentity(source);
+  if (exactDecimalIdentity(value) === identity &&
+      (!Number.isInteger(value) || Object.is(value, -0) ||
+        decimalIdentity(BigInt(value).toString()) === identity)) return value;
   const exact = exactJsonInt64(source);
   if (exact.kind === "int") return exact.value;
   // The JSON field is not an Int64 field. An integral value outside that
   // range is still a JSON number; retain its exact decimal representation.
-  const identity = decimalIdentity(source);
   const [, digits, shift] = /^(-?[0-9]+)e(-?[0-9]+)$/.exec(identity) ?? [];
   if (digits && Number(shift) >= 0 && digits.replace("-", "").length + Number(shift) <= 19) {
     return BigInt(digits) * 10n ** BigInt(shift);

@@ -99,7 +99,11 @@ export class ExactJsonNumber {
 function exactNumber(token: string): number | bigint | ExactJsonNumber {
   const n = Number(token);
   const canonical = canonicalNumberToken(token);
-  if (Number.isFinite(n) && canonical === (Object.is(n, -0) ? "-0" : String(n))) return n;
+  // Shortest decimal serialization can spell an integer other than the one
+  // represented by binary64. A native integer must satisfy both identities.
+  if (Number.isFinite(n) && canonical === (Object.is(n, -0) ? "-0" : String(n)) &&
+      (!Number.isInteger(n) || Object.is(n, -0) ||
+        canonical === canonicalNumberToken(BigInt(n).toString()))) return n;
   const integer = parseExactJsonInteger(token, 19);
   if (integer.kind === "int") return integer.value;
   return new ExactJsonNumber(canonical);

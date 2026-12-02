@@ -158,6 +158,12 @@ function toDouble(
   | { readonly ok: true; readonly value: number }
   | { readonly ok: false; readonly code: FieldErrorCode; readonly message: string } {
   switch (val.kind) {
+    case "json": {
+      const scalar = numericJsonScalar(val);
+      return scalar.kind === "json"
+        ? { ok: false, code: "TYPE_MISMATCH_FLOAT", message: "Expected a JSON numeric scalar" }
+        : toDouble(scalar, allowTypedString);
+    }
     case "float":
     case "number":
       return Number.isFinite(val.value)
@@ -380,6 +386,17 @@ function handleIncomingRedactionToken(
   };
 }
 
+// A JSON scalar can enter the numeric lanes without re-parsing its serialized
+// text. Keep objects, arrays, strings and booleans in the JSON lane.
+function numericJsonScalar(val: PipelineValue): PipelineValue {
+  if (val.kind !== "json") return val;
+  const value = val.value;
+  if (typeof value === "number") return { kind: "number", value };
+  if (typeof value === "bigint") return { kind: "int", value };
+  if (value instanceof ExactJsonNumber) return { kind: "decimal", value };
+  return val;
+}
+
 function applySingleTransform(
   val: PipelineValue,
   tx: Transform,
@@ -388,6 +405,10 @@ function applySingleTransform(
 ):
   | { readonly next: PipelineValue }
   | { readonly terminal: TransformOutcome } {
+  if ((tx.op === "cast" && (tx.to === "int" || tx.to === "float" || tx.to === "bool")) ||
+      tx.op === "parse_time") {
+    val = numericJsonScalar(val);
+  }
   switch (tx.op) {
     case "drop":
       return { terminal: { status: "dropped" } };
@@ -904,6 +925,9 @@ function finalizeFieldType(
     return { status: "redacted", token: val.value };
   }
 
+  if (targetType === "int" || targetType === "float" || targetType === "timestamp") {
+    val = numericJsonScalar(val);
+  }
   switch (targetType) {
     case "string": {
       if (!isStringLike(val)) {

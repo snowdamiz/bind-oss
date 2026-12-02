@@ -1068,6 +1068,7 @@ function parseInt64String(raw) {
 }
 
 function toNumericDouble(val) {
+  if (val instanceof ExactDecimal) return Number(val.token);
   if (typeof val === "bigint") {
     return Number(val);
   }
@@ -1274,6 +1275,16 @@ function evaluateField(field, extracted, context) {
               cur = cur ? 1n : 0n;
               curKind = "int";
             } else if (typeof cur === "bigint") {
+              if (cur < INT64_MIN || cur > INT64_MAX) {
+                return { status: "parse_error", code: "int_overflow" };
+              }
+              curKind = "int";
+            } else if (cur instanceof ExactDecimal) {
+              const exact = exactJsonInt64(cur.token);
+              if (exact.kind !== "int") {
+                return { status: "parse_error", code: exact.kind === "overflow" ? "int_overflow" : "cast_failed" };
+              }
+              cur = exact.value;
               curKind = "int";
             } else if (typeof cur === "number") {
               if (!Number.isFinite(cur) || !Number.isInteger(cur)) {
@@ -1299,8 +1310,9 @@ function evaluateField(field, extracted, context) {
             if (typeof cur === "number") {
               if (!Number.isFinite(cur)) return { status: "parse_error", code: "float_overflow" };
               curKind = "float";
-            } else if (typeof cur === "bigint") {
-              cur = Number(cur);
+            } else if (typeof cur === "bigint" || cur instanceof ExactDecimal) {
+              cur = Number(cur instanceof ExactDecimal ? cur.token : cur);
+              if (!Number.isFinite(cur)) return { status: "parse_error", code: "float_overflow" };
               curKind = "float";
             } else if (typeof cur === "string") {
               if (!FLOAT_FULL_RE.test(cur)) {
@@ -1317,6 +1329,13 @@ function evaluateField(field, extracted, context) {
           }
           case "bool": {
             if (typeof cur === "boolean") {
+              curKind = "bool";
+            } else if (cur instanceof ExactDecimal) {
+              const exact = exactJsonInt64(cur.token);
+              if (exact.kind !== "int" || (exact.value !== 0n && exact.value !== 1n)) {
+                return { status: "parse_error", code: "cast_failed" };
+              }
+              cur = exact.value === 1n;
               curKind = "bool";
             } else if (typeof cur === "bigint") {
               if (cur === 1n) cur = true;
@@ -1413,7 +1432,16 @@ function evaluateField(field, extracted, context) {
       }
 
       case "parse_time": {
-        const tsMs = parseTimeValue(cur, tr.format, context);
+        let epoch = cur;
+        if (cur instanceof ExactDecimal) {
+          if (tr.format === "unix_s") epoch = cur.token;
+          else if (["unix_ms", "unix_us", "unix_ns"].includes(tr.format)) {
+            const exact = exactJsonInt64(cur.token);
+            if (exact.kind !== "int") return { status: "parse_error", code: "invalid_time" };
+            epoch = exact.value;
+          }
+        }
+        const tsMs = parseTimeValue(epoch, tr.format, context);
         if (tsMs === null || !Number.isSafeInteger(tsMs)) {
           return { status: "parse_error", code: "invalid_time" };
         }
@@ -1448,7 +1476,13 @@ function evaluateField(field, extracted, context) {
       return { status: "ok", type: field.type, value: cur };
     }
     case "int": {
+      if (cur instanceof ExactDecimal) {
+        const exact = exactJsonInt64(cur.token);
+        if (exact.kind !== "int") return { status: "parse_error", code: exact.kind === "overflow" ? "int_overflow" : "type_mismatch" };
+        cur = exact.value;
+      }
       if (typeof cur === "bigint") {
+        if (cur < INT64_MIN || cur > INT64_MAX) return { status: "parse_error", code: "int_overflow" };
         return { status: "ok", type: "int", value: cur.toString(10) };
       }
       if (typeof cur === "number") {
@@ -1473,8 +1507,8 @@ function evaluateField(field, extracted, context) {
         if (!Number.isFinite(cur)) return { status: "parse_error", code: "float_overflow" };
         return { status: "ok", type: "float", value: float64ToHex(cur) };
       }
-      if (typeof cur === "bigint") {
-        const n = Number(cur);
+      if (typeof cur === "bigint" || cur instanceof ExactDecimal) {
+        const n = Number(cur instanceof ExactDecimal ? cur.token : cur);
         if (!Number.isFinite(n)) return { status: "parse_error", code: "float_overflow" };
         return { status: "ok", type: "float", value: float64ToHex(n) };
       }

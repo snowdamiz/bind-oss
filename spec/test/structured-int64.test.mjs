@@ -221,3 +221,48 @@ it("keeps round-trippable reference numbers native and wider numbers exact", () 
   }
   assert.equal(exactStructuredJson(9007199254740992, "9007199254740993"), 9007199254740993n);
 });
+
+it("preserves both decimal identity and represented integer at signed boundaries", () => {
+  for (const unsigned of ["9007199254740991", "9007199254740992", "9007199254740993", "9007199254740994",
+    "9223372036854774784", "9223372036854775000", "9223372036854775806", "9223372036854775807",
+    "9223372036854775808", "9223372036854775809", "9223372036854776000"]) {
+    for (const sign of ["", "-"]) {
+      const source = sign + unsigned;
+      const value = exactStructuredJson(Number(source), source);
+      if (typeof value === "number") assert.equal(BigInt(value), BigInt(source), source);
+      if (unsigned === "9007199254740992") assert.equal(typeof value, "number");
+    }
+  }
+});
+
+it("fails exact Int64 conversion at the intermediate cast, even for a non-int output", () => {
+  for (const kind of ["object", "args"]) {
+    const v = suite.vectors.find((v) => v.id === `vec_structured_json_${kind}_above_safe`);
+    const make = (source, expected, tail = [{ op: "cast", to: "string" }]) => {
+      const sample = kind === "object" ? { object: { payload: { v: rawNumber(source) } } } : { args: ["label", rawNumber(source)] };
+      const fields = [{ ...v.spec.fields[0], name: "as_json", type: "string", transforms: [{ op: "cast", to: "json" }, { op: "cast", to: "int" }, ...tail] }];
+      const positive = kind === "object" ? { object: { payload: { v: 1 } } } : { args: ["label", 1] };
+      const spec = { ...v.spec, fields, tests: [{ ...positive, expect: tail[0].op === "drop" ? { as_json: null } : { as_json: "1" } }] };
+      return parseJsonWithNumberSources(stringifyVectorDocument({ ...suite, vectors: [
+        { ...v, spec, input: { ...v.input, ...sample }, expected: { matched: true, fields: { as_json: expected } } },
+      ] }));
+    };
+    for (const source of ["9223372036854775808", "-9223372036854775809", "-9223372036854776000", "1e21", "-1e309"]) {
+      const document = make(source, { status: "parse_error", code: "int_overflow" });
+      const vector = document.vectors[0];
+      assert.deepEqual(validateVectorSuiteDocument(document, validator), [], source);
+      const wrong = make(source, { status: "ok", type: "string", value: source });
+      assert.ok(validateVectorSuiteDocument(wrong, validator).some((e) => e.includes("reference evaluator mismatch")), source);
+      assert.deepEqual(evaluateVector(vector.spec, vector.input, document.context), vector.expected, source);
+      const dropped = make(source, { status: "parse_error", code: "int_overflow" }, [{ op: "drop" }]);
+      assert.deepEqual(validateVectorSuiteDocument(dropped, validator), [], source);
+      assert.deepEqual(evaluateVector(dropped.vectors[0].spec, dropped.vectors[0].input, dropped.context), dropped.vectors[0].expected);
+    }
+    for (const source of ["9223372036854775000", "-9223372036854775808", "9007199254740992"]) {
+      const document = make(source, { status: "ok", type: "string", value: source });
+      const vector = document.vectors[0];
+      assert.deepEqual(validateVectorSuiteDocument(document, validator), [], source);
+      assert.deepEqual(evaluateVector(vector.spec, vector.input, document.context), vector.expected, source);
+    }
+  }
+});

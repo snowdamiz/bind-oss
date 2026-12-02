@@ -458,3 +458,109 @@ it("keeps non-float exact decimal boundaries distinct from rounding and overflow
   assert.deepEqual(result, { status: "ok", value: 9007199254740992 });
   assert.equal(JSON.stringify(result), '{"status":"ok","value":9007199254740992}');
 });
+
+it("retains native numbers only when their wire and represented integer agree", () => {
+  const from = { arg: 0 };
+  const parserSpec = spec({ kind: "args", strings: ["v=", ""] }, [
+    field("int", from, "int", castInt),
+    field("chain", from, "string", [{ op: "cast", to: "json" }, { op: "cast", to: "int" }, { op: "cast", to: "string" }]),
+    field("json", from, "json"),
+  ]);
+  const tokens = [
+    "9007199254740991", "9007199254740992", "9007199254740993", "9007199254740994",
+    "9223372036854774784", "9223372036854775000", "9223372036854775806", "9223372036854775807",
+    "9223372036854775808", "9223372036854775809", "9223372036854776000",
+  ];
+  for (const unsigned of tokens) for (const sign of ["", "-"]) {
+    const token = sign + unsigned;
+    const expected = BigInt(token);
+    const value = parseExactJson(token);
+    assert.equal(stringifyVectorJson(value), token);
+    if (typeof value === "number") assert.equal(BigInt(value), expected, token);
+    if (unsigned === "9007199254740992") assert.equal(typeof value, "number");
+    const inRange = expected >= -9223372036854775808n && expected <= 9223372036854775807n;
+    const actual = toVectorResult(parseRecord(parserSpec, [value]));
+    assert.ok(actual.matched);
+    assert.deepEqual(actual.fields["int"], inRange ? okInt(token) : error("int_overflow"), token);
+    assert.deepEqual(actual.fields["chain"], inRange
+      ? { status: "ok", type: "string", value: token } : error("int_overflow"), token);
+    const fixture = runVectorCases(parseFixturePayload(rawCase(parserSpec, `[${token}]`))).vectorResults[0]!.result;
+    assert.deepEqual(fixture, actual, token);
+    const legacy = toVectorResult(parseRecord(parserSpec, [Number(token)]));
+    assert.ok(legacy.matched);
+    const represented = BigInt(Number(token));
+    const legacyInRange = represented >= -9223372036854775808n && represented <= 9223372036854775807n;
+    assert.deepEqual(legacy.fields["int"], legacyInRange ? okInt(String(represented)) : error("int_overflow"), token);
+  }
+});
+
+it("checks intermediate numeric JSON casts before later transforms", () => {
+  const from = { arg: 0 };
+  const json = { op: "cast", to: "json" } as const;
+  const parserSpec = spec({ kind: "args", strings: ["v=", ""] }, [
+    field("int", from, "int", [json, ...castInt]),
+    field("dropped", from, "string", [json, ...castInt, { op: "drop" }]),
+    field("float", from, "float", [json, { op: "cast", to: "float" }]),
+    field("bool", from, "bool", [json, { op: "cast", to: "bool" }]),
+    field("float_int", from, "int", [json, { op: "cast", to: "float" }, ...castInt]),
+  ]);
+  for (const [token, reason, rounded] of [
+    ["9223372036854775808", "int_overflow", 9223372036854775808],
+    ["-9223372036854776000", "int_overflow", -9223372036854775808],
+    ["1.000000000000000000001", "cast_failed", 1],
+    ["1e-400", "cast_failed", 0],
+  ] as const) {
+    for (const input of [token, JSON.stringify(token)]) {
+      const result = runVectorCases(parseFixturePayload(rawCase(parserSpec, `[${input}]`))).vectorResults[0]!.result;
+      assert.ok(result.matched);
+      assert.deepEqual(result.fields["int"], error(reason), token);
+      assert.deepEqual(result.fields["dropped"], error(reason), token);
+      assert.deepEqual(result.fields["float"], { status: "ok", type: "float", value: float64ToHex(rounded) }, token);
+      assert.deepEqual(result.fields["bool"], error("cast_failed"), token);
+      const r = BigInt(rounded);
+      assert.deepEqual(result.fields["float_int"], r > 9223372036854775807n ? error("int_overflow") : okInt(String(r)), token);
+    }
+  }
+});
+
+it("keeps JSON numeric scalar conversion boundaries distinct from other JSON kinds", () => {
+  const from = { arg: 0 };
+  const json = { op: "cast", to: "json" } as const;
+  const specFields = [
+    field("int", from, "int", [json]),
+    field("float", from, "float", [json]),
+    field("scale", from, "float", [json, { op: "scale", mul: 2 }]),
+    field("unit", from, "float", [json, { op: "unit", from: "s", to: "ms" }]),
+    field("seconds", from, "timestamp", [json, { op: "parse_time", format: "unix_s" }]),
+    field("millis", from, "timestamp", [json, { op: "parse_time", format: "unix_ms" }]),
+    field("lower", from, "string", [json, { op: "lower" }]),
+    field("enum", from, "enum", [json, { op: "enum_map", map: {}, default: "fallback" }]),
+    field("mask", from, "string", [json, { op: "mask", kind: "redacted" }]),
+    field("drop", from, "string", [json, { op: "drop" }]),
+  ];
+  const parserSpec = spec({ kind: "args", strings: ["v=", ""] }, specFields);
+  const record = toVectorResult(parseRecord(parserSpec, [parseExactJson("1.001000000000000000001")]));
+  assert.ok(record.matched);
+  assert.deepEqual(record.fields["int"], error("type_mismatch"));
+  assert.deepEqual(record.fields["float"], { status: "ok", type: "float", value: float64ToHex(1.001) });
+  assert.deepEqual(record.fields["scale"], { status: "ok", type: "float", value: float64ToHex(1.001 * 2) });
+  assert.deepEqual(record.fields["unit"], { status: "ok", type: "float", value: float64ToHex(1.001 * 1000) });
+  assert.deepEqual(record.fields["seconds"], { status: "ok", type: "timestamp", value: 1001 });
+  assert.deepEqual(record.fields["millis"], error("invalid_time"));
+  assert.deepEqual(record.fields["lower"], error("type_mismatch"));
+  assert.deepEqual(record.fields["enum"], error("type_mismatch"));
+  assert.deepEqual(record.fields["mask"], { status: "redacted", token: "<redacted>" });
+  assert.deepEqual(record.fields["drop"], { status: "dropped" });
+  for (const input of ['{"v":9223372036854775000}', '[9223372036854775000]', '"9223372036854775000"', "true"]) {
+    const result = toVectorResult(parseRecord(parserSpec, [input]));
+    assert.ok(result.matched);
+    assert.deepEqual(result.fields["int"], error("type_mismatch"), input);
+    assert.deepEqual(result.fields["float"], error("type_mismatch"), input);
+  }
+  const nested = parseExactJson('{"a":[9223372036854775000,-9223372036854776000,9007199254740992]}');
+  assert.equal(stringifyVectorJson(nested), '{"a":[9223372036854775000,-9223372036854776000,9007199254740992]}');
+  for (const token of ["0", "-0", "1e21", "1e23", "1e309", "-1e-400"]) {
+    const parsed = parseExactJson(token);
+    assert.equal(canonicalizeJson(parseExactJson(stringifyVectorJson(parsed))), canonicalizeJson(parsed), token);
+  }
+});
