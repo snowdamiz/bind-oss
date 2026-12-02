@@ -14,6 +14,12 @@ JSON Schema (Draft 2020-12) definitions, verification fixtures, and deterministi
 
 See [`vectors/README.md`](./vectors/README.md) for the full self-contained conformance vector format, canonical result encodings (decimal int64 strings, 64-bit IEEE-754 float hex, integer epoch milliseconds, UTF-8 byte strings), scanner hole boundary rules, redaction token catalog, SQL refusal tags (`sql:refuse` / `sql:refuse:json_hole`), and documented semantics.
 
+## Differential Conformance Core (`differential/`)
+
+See [`differential/README.md`](./differential/README.md) for the shared deterministic
+generator, constructed-value oracle, canonical comparer, and compiled TypeScript CLI
+check that runs on every pull request.
+
 ## Verification
 
 ```bash
