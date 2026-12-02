@@ -16,6 +16,7 @@ Self-contained, deterministic golden conformance vectors for Bind's four parser 
 | [`suites/06-matchers-object-and-args.json`](./suites/06-matchers-object-and-args.json) | `object` matcher (pure, nested paths, optional/missing paths, `message` sub-pattern, SQL-refused `message` `json` holes, SQL-supported `from.path` `json` fields) and `args` matcher (empty strings, arity/strings mismatches, typed args, nulls, transforms, redaction tokens). |
 | [`suites/07-boundaries-unicode-adjacent-large.json`](./suites/07-boundaries-unicode-adjacent-large.json) | Canonical `order.paid` example, zero-field static text, regex metacharacter literals, adjacent holes (including non-backtracking overlap cases), UTF-8 non-ASCII cases (`U+00A0`, `U+3000`, combining marks, emoji, ZWJ clusters), exact 65,536-byte (64 KiB) records, and multi-field isolation. |
 | [`suites/08-structured-int64.json`](./suites/08-structured-int64.json) | Exact numeric JSON source conversion for structured implicit Int64 and leading `cast(int)` fields, integer test expectations, last-wins duplicate object members, and binary64 conversion boundaries. |
+| [`suites/09-json-scalar-consumers.json`](./suites/09-json-scalar-consumers.json) | Exact numeric bool conversion, scalar-only JSON hash dispatch, canonical finite binary64 hash preimages, and tag identity across repeated casts/hash, non-string finalization and drop. |
 
 ## Canonical Result Encoding
 
@@ -53,6 +54,12 @@ Canonical value encoding for `status: "ok"`:
 - `cast(float)`, `scale` and `unit` accept a structured string in an args or object field when it conforms to this grammar, but an implicit numeric field on a structured string without a transform yields `parse_error: "type_mismatch"`. In contrast, malformed text captured by a nonnumeric hole and bound directly to a float field without transforms yields `parse_error: "cast_failed"` (as does a failed explicit `cast(float)`); a malformed float **hole lexeme** itself does not match the record. Suite 04's `boundary:strict_numeric_scale` and `boundary:float_text_diagnostic` cases distinguish these paths and pair multiply and divide with implicit-float controls. Its 24 `boundary:strict_numeric_unit` controls exercise identity, multiplication, division, reduced cross-base ratios and integer finalization for args and object paths, with numeric, malformed and nonnumeric controls. The staged TypeScript unit transform now accepts these strings using its existing strict float conversion; no implicit coercion or unrelated arithmetic path was changed.
 - Exact decimal `parse_time(format: "unix_s")` uses the same complete decimal grammar, truncating sub-millisecond values toward zero without binary64 rounding. The `vec_tr_parse_time_unix_s_leading_dot_*` vectors include acceptance of leading-dot seconds (e.g. `.5` → 500 ms), an exact negative sub-millisecond truncation control, and malformed lexeme rejection. The staged TypeScript `parseExactDecimalSecondsToMs`, Mesh `decimal_integer` truncation path, and SQL `bps_unix_decimal` now accept leading-dot seconds without altering their exact arithmetic. The dependency-free TypeScript source-run vector checks pass; compiled Mesh and ClickHouse conformance checks remain to be run. No change to the timestamp result domain is implied.
 
+### JSON scalar consumer boundaries
+
+- Once a value is tagged as JSON by `cast(json)`, an implicit bool field (or explicit bool cast) accepts numeric zero and one only when the number is exactly zero or one. A JSON boolean, string, array, object or null does not enter this numeric conversion. Direct structured booleans retain their ordinary typed-bool semantics; direct numeric values still require an explicit bool cast. A leading `cast(bool)` on a structured fixture uses the original numeric token, when available, instead of accepting a fraction that rounded to zero or one. A subsequent explicit binary64 conversion consumes the represented number, not the original token.
+- Hash accepts JSON-tagged booleans as `true`/`false` and JSON-tagged numbers as canonical finite binary64 text (for example `4.2e1` hashes `42`, `-0.0` hashes `0`, and `1e21` hashes `1e+21`). JSON-tagged strings, arrays, objects and null fail with `type_mismatch`; hash does not implicitly unquote or serialize them. A direct JSON number fixture uses the same finite binary64 hash convention, while ordinary typed text and an explicit Int64 cast keep their own preimages. Explicit `cast(string)` remains a separate operation. A valid JSON token overflowing binary64 fails the numeric hash lane with `type_mismatch`, without changing direct JS-number invalid-input handling.
+- Suite 09 uses authored hash preimages and independent HMAC expectations, and pins exact bool failures even where hash's binary64 representation rounds to zero or one. It includes repeated JSON casts, tag-preserving string transforms and repeated hash, non-string redaction, terminal drop and missing-value controls. Neither the previous eight suite files nor their expectations are changed.
+
 ### Open cross-runtime domain decisions (P2 follow-up)
 
 Sections 5 and 17 of the Bind plan require one binary64 operation for `scale` with a nonzero integer operand and exact integer-millisecond timestamp comparison, but do not define a common maximum operand or timestamp range. The following are **proposals, not new validation rules**:
@@ -63,6 +70,37 @@ Sections 5 and 17 of the Bind plan require one binary64 operation for `scale` wi
 | Timestamp result range | The reference's `parseUnixDecimalToMs`, `parseUnixIntDivToMs`, and timestamp finalization require JS safe integer milliseconds; the TS `time.ts` parser and Mesh `parser_runtime/transform.mpl` produce Int64 milliseconds, as does the SQL `time_sql.mpl` path. TS's `canonical.ts` already serializes unsafe integer millisecond results exactly using BigInt. For `parse_time(unix_ms)` of the text `"9007199254740993"`, the reference rejects it, but the Int64 runtime paths retain `9007199254740993`. Plain `JSON.parse` cannot preserve that result. | Preserve signed Int64 millisecond precision at the parser/conformance boundary, matching the existing runtime paths and integer JSON wire shape, by adding lossless timestamp lexeme parsing and exact comparison/serialization to the reference and consumers (including embedded `spec.tests[].expect`). Confirm this domain and distinguish it explicitly from the supported `DateTime64(3)` storage range before adopting it; the loader must handle out-of-storage-range values without lossy conversion. If the desired domain is instead the actual persisted time range, agree on that range and enforce it uniformly. |
 
 Related timestamp coercion follow-up: the reference's final timestamp conversion requires an explicit timestamp-producing transform, while TS, Mesh and SQL also support direct integral numeric timestamp fields (e.g. an object path containing epoch milliseconds). Decide whether to permit that direct form and align the reference and runtimes in the same contract change.
+
+The TypeScript runtime uses its existing integral timestamp conversion after
+`cast(json)` when the tagged value is numeric; an exact fraction still fails
+with `type_mismatch` and an integer overflow with `int_overflow`. Explicit Unix
+time parsing continues to use `invalid_time`. This is tested in the runtime
+for ordinary in-domain epochs, not by changing the independent reference's
+implicit-timestamp rule or selecting a new result/storage domain. No shared
+golden vector chooses an implicit JSON numeric timestamp result here.
+
+Other source-kind re-entry gaps need separate cross-runtime agreement:
+
+- Numeric JSON-to-string serialization versus the original source spelling:
+  the public exact JSON serialization normalizes representable numeric
+  lexemes (e.g. `1.00` to `1`, `4.2e1` to `42`). Other runtimes can
+  retain the original numeric lexeme. Explicit string casts and their
+  downstream hash preimages are not changed here.
+- The public programmatic `ExactJsonNumber` input without a JSON cast has an
+  existing lexical-hash regression expectation, distinct from the direct
+  fixture numeric lane and from the canonical binary64 JSON-tagged hash
+  lane. Its direct API behavior is unchanged pending agreement on whether
+  the exact-wrapper preimage is intended to be identical to the wire
+  numeric preimage. Explicit Int64 casts and direct JS Number/BigInt APIs
+  also retain their existing behavior.
+- Finalization after an explicit Int64 or binary64 transform is distinct
+  from finalization of a JSON-tagged number. The runtimes differ on final
+  bool from typed int/float and final timestamp from float; timestamp
+  result re-entry to int, float, JSON, arithmetic and another Unix
+  conversion also differs. Typed string re-entry after transforms and
+  enum-map result identity (including cast(json) and fallback behavior
+  on nontext) still require separate agreement. No broad cast lattice or
+  enum policy is chosen by the scalar consumer change.
 
 The shared boundary cases added here exercise only the existing common semantics: scale at both signed safe-integer endpoints (exact binary64 results), and `unix_ns` at positive Int64 maximum and one-past-Int64 on either side (reject overflow before dividing). No vectors yet choose a winner for unsafe scale operands or unsafe timestamp results, and neither schema has been tightened. The follow-up should test the endpoints, one-past endpoints, precision-colliding JSON literals, and storage-range behavior across all applicable runtimes before changing validation or encoding.
 

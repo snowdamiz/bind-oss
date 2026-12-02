@@ -1128,6 +1128,12 @@ function evaluateField(field, extracted, context) {
     curKind = "int";
   }
 
+  if (extracted.numberSource !== undefined && firstOp?.op === "cast" && firstOp.to === "bool") {
+    // Match the existing exact numeric bool lane rather than the prematurely
+    // rounded JS representation. Do not give the direct scalar a JSON tag.
+    cur = exactStructuredJson(cur, extracted.numberSource);
+  }
+
   const entersJson = firstOp === undefined ? field.type === "json" :
     firstOp.op === "cast" && firstOp.to === "json";
   if (!extracted.fromHole && (typeof cur === "number" && entersJson || curKind === "json")) {
@@ -1225,7 +1231,17 @@ function evaluateField(field, extracted, context) {
           curKind = "string";
           break;
         }
-        if (typeof cur === "bigint") {
+        if (curKind === "json") {
+          if (typeof cur === "boolean") {
+            cur = cur ? "true" : "false";
+          } else if (isJsonNumericScalar(cur)) {
+            const n = toNumericDouble(cur);
+            if (!Number.isFinite(n)) return { status: "parse_error", code: "type_mismatch" };
+            cur = String(n);
+          } else {
+            return { status: "parse_error", code: "type_mismatch" };
+          }
+        } else if (typeof cur === "bigint") {
           cur = cur.toString(10);
         } else if (typeof cur === "number") {
           if (!Number.isFinite(cur)) {
@@ -1499,6 +1515,18 @@ function evaluateField(field, extracted, context) {
 
   // Final field type conversion and canonical result encoding. In particular,
   // a JSON string parsed from a text hole is no longer an untyped hole lexeme.
+  if (curKind === "json" && field.type === "bool") {
+    if (!isJsonNumericScalar(cur)) return { status: "parse_error", code: "type_mismatch" };
+    if (cur instanceof ExactDecimal) {
+      const exact = exactJsonInt64(cur.token);
+      if (exact.kind !== "int") return { status: "parse_error", code: "type_mismatch" };
+      cur = exact.value;
+    }
+    if (cur === 0 || cur === 0n || cur === 1 || cur === 1n) {
+      return { status: "ok", type: "bool", value: cur === 1 || cur === 1n };
+    }
+    return { status: "parse_error", code: "type_mismatch" };
+  }
   if (curKind === "json" && field.type !== "json" &&
       (!(field.type === "int" || field.type === "float") || !isJsonNumericScalar(cur))) {
     return { status: "parse_error", code: "type_mismatch" };

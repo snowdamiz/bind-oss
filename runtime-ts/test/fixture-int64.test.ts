@@ -551,7 +551,7 @@ it("keeps JSON numeric scalar conversion boundaries distinct from other JSON kin
   assert.deepEqual(record.fields["implicit_timestamp"], error("type_mismatch"));
   const implicit = toVectorResult(parseRecord(parserSpec, [parseExactJson("1")]));
   assert.ok(implicit.matched);
-  assert.deepEqual(implicit.fields["implicit_timestamp"], error("type_mismatch"));
+  assert.deepEqual(implicit.fields["implicit_timestamp"], { status: "ok", type: "timestamp", value: 1 });
   assert.deepEqual(record.fields["lower"], error("type_mismatch"));
   assert.deepEqual(record.fields["enum"], error("type_mismatch"));
   assert.deepEqual(record.fields["mask"], { status: "redacted", token: "<redacted>" });

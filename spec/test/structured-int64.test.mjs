@@ -345,3 +345,93 @@ it("does not promote nonnumeric JSON scalars to typed bool/text in numeric or re
     }
   }
 });
+
+it("dispatches hash and bool by the JSON tag, not the decoded JavaScript type", () => {
+  const cast = { op: "cast", to: "json" };
+  const hash = { op: "hash", kind: "user" };
+  const from = { arg: 0 };
+  const fields = [
+    ["direct", "string", [hash]],
+    ["wrapped", "string", [cast, hash]],
+    ["repeated", "string", [cast, cast, hash, { op: "hash", kind: "other" }]],
+    ["bool", "bool", [cast]],
+  ].map(([name, type, transforms], i) => ({
+    id: "fld_jsonscalar" + i, name, type, transforms, from, semantic: "unknown",
+  }));
+  const spec = {
+    spec_version: 1, template: "tpl_jsonscalarref", event: "review.json_scalar",
+    version: 1, status: "active", origin: "agent", source: { kind: "mined" },
+    match: { kind: "args", strings: ["", ""] }, fields, tests: [],
+  };
+  const error = { status: "parse_error", code: "type_mismatch" };
+  const string = (value) => ({ status: "ok", type: "string", value });
+  const bool = (value) => ({ status: "ok", type: "bool", value });
+  // HMAC tags are literal results for the public fixture keys over the
+  // authored preimages "1", "0", "42", and "true".
+  const one = string("<user:ce978329cde5f9d2>");
+  const zero = string("<user:787751a3bfc98f2d>");
+  const fortyTwo = string("<user:b8fc0352137b130d>");
+  const truth = string("<user:7ea9adeda763ad4f>");
+  for (const [raw, direct, wrapped, wantedBool] of [
+    ["1.00", one, one, bool(true)],
+    ["1.000000000000000000001", one, one, error],
+    ["-0.0", zero, zero, bool(false)],
+    ["4.2e1", fortyTwo, fortyTwo, error],
+    ["true", truth, truth, error],
+    ['"\\"1\\""', string("<user:0442c81525a3e6f2>"), error, error],
+    ["1e309", error, error, error],
+  ]) {
+    const input = parseJsonWithNumberSources(`{"kind":"args","strings":["",""],"args":[${raw}]}`);
+    assert.deepEqual(evaluateVector(spec, input, suite.context), {
+      matched: true, fields: { direct, wrapped, repeated: wrapped, bool: wantedBool },
+    }, raw);
+  }
+});
+
+it("rejects tampered JSON scalar hash and rounded bool golden expectations", () => {
+  const source = fs.readFileSync(path.join(VECTORS_DIR, "suites/09-json-scalar-consumers.json"), "utf8");
+  const document = parseJsonWithNumberSources(source);
+  assert.deepEqual(validateVectorSuiteDocument(document, validator), []);
+  for (const [suffix, field, wrong] of [
+    ["quoted_number", "json_hash", { status: "ok", type: "string", value: "<user:ce978329cde5f9d2>" }],
+    ["fraction_rounds_to_one", "json_bool", { status: "ok", type: "bool", value: true }],
+  ]) {
+    const vector = parseJsonWithNumberSources(source).vectors.find((v) =>
+      v.id === "vec_json_consumer_args_" + suffix);
+    vector.expected.fields[field] = wrong;
+    const errors = validateVectorSuiteDocument({ ...document, vectors: [vector] }, validator);
+    assert.ok(errors.some((e) => e.includes("reference evaluator mismatch")), suffix);
+  }
+});
+
+it("does not round a leading direct JSON bool cast or recover exact digits after float", () => {
+  const cast = (to) => ({ op: "cast", to });
+  const hash = { op: "hash", kind: "user" };
+  const spec = {
+    match: { kind: "args", strings: ["", ""] },
+    fields: [
+      { name: "direct", type: "bool", from: { arg: 0 }, transforms: [cast("bool")] },
+      { name: "hashed_bool", type: "string", from: { arg: 0 },
+        transforms: [cast("bool"), cast("json"), hash] },
+      { name: "from_float", type: "bool", from: { arg: 0 },
+        transforms: [cast("json"), cast("float"), cast("json")] },
+    ],
+  };
+  const rejected = { status: "parse_error", code: "cast_failed" };
+  for (const [token, represented] of [["1.000000000000000000001", true], ["1e-400", false]]) {
+    const input = parseJsonWithNumberSources(`{"kind":"args","strings":["",""],"args":[${token}]}`);
+    assert.deepEqual(evaluateVector(spec, input, suite.context), {
+      matched: true, fields: {
+        direct: rejected, hashed_bool: rejected, from_float: { status: "ok", type: "bool", value: represented },
+      },
+    });
+  }
+  const input = parseJsonWithNumberSources('{"kind":"args","strings":["",""],"args":[1.00]}');
+  assert.deepEqual(evaluateVector(spec, input, suite.context), {
+    matched: true, fields: {
+      direct: { status: "ok", type: "bool", value: true },
+      hashed_bool: { status: "ok", type: "string", value: "<user:7ea9adeda763ad4f>" },
+      from_float: { status: "ok", type: "bool", value: true },
+    },
+  });
+});

@@ -12,6 +12,7 @@ import { buildSuite05 } from "./suites/05-transforms-privacy-and-redaction.mjs";
 import { buildSuite06 } from "./suites/06-matchers-object-and-args.mjs";
 import { buildSuite07 } from "./suites/07-boundaries-unicode-adjacent-large.mjs";
 import { buildSuite08 } from "./suites/08-structured-int64.mjs";
+import { buildSuite09 } from "./suites/09-json-scalar-consumers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const VECTORS_DIR = path.resolve(__dirname, "..", "vectors");
@@ -32,6 +33,7 @@ export function buildAllArtifacts() {
     buildSuite06,
     buildSuite07,
     buildSuite08,
+    buildSuite09,
   ];
 
   const suiteFiles = [];

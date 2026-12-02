@@ -113,6 +113,20 @@ function evaluateBoundFieldValue(
     }
   }
   const first = field.transforms?.[0];
+  if (first?.op === "cast" && first.to === "bool" && typeof value === "number") {
+    const source = numberLexeme?.(record, path, value);
+    if (source !== undefined) {
+      // A leading exact boolean conversion must not mistake a decimal that
+      // rounds to binary64 zero or one for an exact JSON zero or one.
+      return evaluateFieldValue(exactJsonValue(value, source), field, options);
+    }
+  }
+  if (first?.op === "hash" && typeof value === "number" && !Number.isFinite(value) &&
+      numberLexeme?.(record, path, value) !== undefined) {
+    // A valid JSON number overflowing binary64 is not a hashable scalar.
+    // Keep the existing direct JS-number API's invalid-input diagnostic.
+    return { status: "error", code: "EXPECTED_STRING", message: "Cannot hash a non-finite JSON number" };
+  }
   const entersJson = first === undefined ? field.type === "json" : first.op === "cast" && first.to === "json";
   if (entersJson || (value !== null && typeof value === "object")) {
     const source = typeof value === "number" ? boundNumberSource(record, path, value) : undefined;

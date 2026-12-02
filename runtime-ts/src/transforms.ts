@@ -495,6 +495,18 @@ function applySingleTransform(
           return { terminal: err("FLOAT_OVERFLOW", "Cannot hash non-finite number") };
         }
         hashInput = String(val.value);
+      } else if (val.kind === "json") {
+        // JSON-tagged numbers hash their finite binary64 representation,
+        // not their exact serialization. JSON strings are not typed text.
+        if (typeof val.value === "boolean") {
+          hashInput = val.value ? "true" : "false";
+        } else {
+          const numeric = toDouble(val, false);
+          if (!numeric.ok) {
+            return { terminal: err("EXPECTED_STRING", "Cannot hash a non-finite or nonnumeric JSON scalar") };
+          }
+          hashInput = String(numeric.value);
+        }
       } else if (val.kind === "decimal") {
         hashInput = ExactJsonNumber.tokenOf(val.value);
       } else if (val.kind === "bool") {
@@ -925,7 +937,7 @@ function finalizeFieldType(
     return { status: "redacted", token: val.value };
   }
 
-  if (targetType === "int" || targetType === "float") {
+  if (targetType === "int" || targetType === "float" || targetType === "timestamp") {
     val = numericJsonScalar(val);
   }
   switch (targetType) {
@@ -1022,6 +1034,26 @@ function finalizeFieldType(
     }
 
     case "bool": {
+      if (val.kind === "json") {
+        // Only JSON numeric scalars may re-enter this conversion. In
+        // particular a JSON boolean does not become a typed boolean.
+        const scalar = numericJsonScalar(val);
+        if (scalar.kind === "decimal") {
+          const exact = decimalInt64(scalar.value);
+          if (exact.ok && (exact.value === 0n || exact.value === 1n)) {
+            return { status: "ok", value: exact.value === 1n };
+          }
+        } else if (scalar.kind === "int") {
+          if (scalar.value === 0n || scalar.value === 1n) {
+            return { status: "ok", value: scalar.value === 1n };
+          }
+        } else if (scalar.kind === "number") {
+          if (scalar.value === 0 || scalar.value === 1) {
+            return { status: "ok", value: scalar.value === 1 };
+          }
+        }
+        return err("TYPE_MISMATCH_BOOL", "JSON number is not exactly zero or one");
+      }
       if (val.kind === "bool") {
         return { status: "ok", value: val.value };
       }
