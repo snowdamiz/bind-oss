@@ -193,3 +193,5 @@ export {
   INT64_MIN,
   toLowerHex,
 } from "./utf8.js";
+
+export { ExactJsonNumber, parseExactJson } from "./json-number.js";

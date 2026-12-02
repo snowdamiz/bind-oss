@@ -7,7 +7,7 @@ import { inspect } from "node:util";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { SCHEMAS_DIR, SPEC_ROOT, formatAjvErrors } from "./validate.mjs";
-import { exactJsonInt64, numberSource, parseJsonWithNumberSources } from "./lib/json-number-source.mjs";
+import { ExactDecimal, exactDecimalIdentity, exactStructuredJson, exactJsonInt64, numberSource, parseJsonWithNumberSources } from "./lib/json-number-source.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const VECTORS_DIR = path.join(SPEC_ROOT, "vectors");
@@ -655,7 +655,7 @@ function lexJsonAt(line, pos) {
   if (stack.length !== 0 || inString) return null;
   const slice = line.slice(pos, i);
   try {
-    const parsed = JSON.parse(slice);
+    const parsed = parseJsonWithNumberSources(slice);
     return { raw: slice, parsedJson: parsed, nextPos: i };
   } catch {
     return null;
@@ -1123,6 +1123,13 @@ function evaluateField(field, extracted, context) {
     curKind = "int";
   }
 
+  const entersJson = firstOp === undefined ? field.type === "json" :
+    firstOp.op === "cast" && firstOp.to === "json";
+  if (!extracted.fromHole && (typeof cur === "number" && entersJson || curKind === "json")) {
+    cur = exactStructuredJson(cur, extracted.numberSource);
+    curKind = "json";
+  }
+
   // Initial coercion from hole lexeme when hole has inherent numeric/json class.
   // Preserve original numeric semantics (Int64 check on int holes before scale,
   // integral float-to-int conversion, overflow checks) except when a float hole
@@ -1151,7 +1158,7 @@ function evaluateField(field, extracted, context) {
     cur = n;
     curKind = "float";
   } else if (extracted.holeClass === "json" && field.type === "json") {
-    cur = extracted.parsedJson;
+    cur = exactStructuredJson(extracted.parsedJson);
     curKind = "json";
   }
 
@@ -1340,7 +1347,8 @@ function evaluateField(field, extracted, context) {
             } else {
               let parsed;
               try {
-                parsed = JSON.parse(cur);
+                parsed = parseJsonWithNumberSources(cur);
+                parsed = exactStructuredJson(parsed, typeof parsed === "number" ? cur.trim() : undefined);
               } catch {
                 return { status: "parse_error", code: "invalid_json" };
               }
@@ -1644,6 +1652,11 @@ function deepEqual(rootA, rootB) {
   while (stack.length > 0) {
     const [a, b] = stack.pop();
     if (Object.is(a, b)) continue;
+    if (a instanceof ExactDecimal || b instanceof ExactDecimal || typeof a === "bigint" || typeof b === "bigint") {
+      const left = exactDecimalIdentity(a);
+      if (left === undefined || left !== exactDecimalIdentity(b)) return false;
+      continue;
+    }
     if (typeof a !== typeof b || a === null || b === null) return false;
     if (Array.isArray(a) !== Array.isArray(b)) return false;
     if (Array.isArray(a)) {
@@ -1781,9 +1794,14 @@ export function validateVectorSuiteDocument(suiteDoc, validator) {
       ...(vec.context ?? {}),
     };
     const actual = evaluateVector(vec.spec, vec.input, ctx);
-    if (!deepEqual(actual, vec.expected)) {
+    const exactExpected = vec.expected.matched
+      ? { ...vec.expected, fields: Object.fromEntries(Object.entries(vec.expected.fields).map(([name, f]) =>
+          [name, f.status === "ok" && f.type === "json"
+            ? { ...f, value: exactStructuredJson(f.value, numberSource(f, "value")) } : f])) }
+      : vec.expected;
+    if (!deepEqual(actual, exactExpected)) {
       errors.push(
-        `${vec.id}: reference evaluator mismatch:\n  expected: ${formatDiagnosticPreview(vec.expected)}\n  actual:   ${formatDiagnosticPreview(actual)}`
+        `${vec.id}: reference evaluator mismatch:\n  expected: ${formatDiagnosticPreview(exactExpected)}\n  actual:   ${formatDiagnosticPreview(actual)}`
       );
     }
 
@@ -1807,10 +1825,14 @@ export function validateVectorSuiteDocument(suiteDoc, validator) {
       }
       const expected = { ...tc.expect };
       for (const field of vec.spec.fields) {
-        // Only declared Int64 fields interpret expectations exactly. Numbers
-        // nested in JSON expectations, scale operands and timestamps remain
-        // in their existing domains. A numeric expectation that rounded to
-        // an integer must still be rejected when the source was fractional.
+        if (field.type === "json") {
+          if (Object.hasOwn(expected, field.name)) {
+            expected[field.name] = exactStructuredJson(expected[field.name], numberSource(tc.expect, field.name));
+          }
+          continue;
+        }
+        // Typed Int64 expectations still check integrality before range.
+        // Scale operands and timestamps retain their existing domains.
         if (field.type !== "int" || typeof expected[field.name] !== "number") continue;
         const source = numberSource(tc.expect, field.name);
         if (source === undefined) continue;

@@ -26,6 +26,9 @@ import {
   computeInnerPseudonymBytes,
   computeOuterPseudonymTag,
 } from "./hmac.js";
+import { stringifyVectorJson } from "./canonical.js";
+import { parseExactJsonInteger } from "./json-integer.js";
+import { ExactJsonNumber, parseExactJson } from "./json-number.js";
 import { maskIpPrefix } from "./ip.js";
 import {
   containsInnerEdgeTokenString,
@@ -213,14 +216,14 @@ function parseJsonString(
     return { ok: false };
   }
   try {
-    return { ok: true, value: JSON.parse(str) as JsonValue };
+    return { ok: true, value: parseExactJson(str) };
   } catch {
     return { ok: false };
   }
 }
 
 function isJsonSafeValue(root: unknown): root is JsonValue {
-  if (root === null || typeof root === "string" || typeof root === "boolean") {
+  if (root === null || typeof root === "string" || typeof root === "boolean" || typeof root === "bigint" || root instanceof ExactJsonNumber) {
     return true;
   }
   if (typeof root === "number") {
@@ -256,7 +259,7 @@ function isJsonSafeValue(root: unknown): root is JsonValue {
     if (Array.isArray(node)) {
       for (let i = 0; i < node.length; i++) {
         const item: unknown = node[i];
-        if (item === null || typeof item === "string" || typeof item === "boolean") {
+        if (item === null || typeof item === "string" || typeof item === "boolean" || typeof item === "bigint" || item instanceof ExactJsonNumber) {
           continue;
         }
         if (typeof item === "number") {
@@ -277,7 +280,7 @@ function isJsonSafeValue(root: unknown): root is JsonValue {
       const keys = Object.keys(rec);
       for (let i = 0; i < keys.length; i++) {
         const v = rec[keys[i]!];
-        if (v === null || typeof v === "string" || typeof v === "boolean") {
+        if (v === null || typeof v === "string" || typeof v === "boolean" || typeof v === "bigint" || v instanceof ExactJsonNumber) {
           continue;
         }
         if (typeof v === "number") {
@@ -701,7 +704,7 @@ function applySingleTransform(
             case "bool":
               return { next: { kind: "string", value: val.value ? "true" : "false" } };
             case "json":
-              return { next: { kind: "string", value: JSON.stringify(val.value) } };
+              return { next: { kind: "string", value: stringifyVectorJson(val.value) } };
           }
           break;
         }
@@ -817,13 +820,7 @@ function applySingleTransform(
             return { next: { kind: "json", value: val.value } };
           }
           if (val.kind === "int" || val.kind === "timestamp") {
-            const safe = toSafeIntOrBigInt(val.value);
-            if (typeof safe === "bigint") {
-              return {
-                terminal: err("INVALID_JSON", "Int64 outside JSON safe integer range"),
-              };
-            }
-            return { next: { kind: "json", value: safe } };
+            return { next: { kind: "json", value: toSafeIntOrBigInt(val.value) } };
           }
           return {
             terminal: err("INVALID_JSON", `Cannot cast ${String((val as PipelineValue).kind)} to json`),
@@ -1038,11 +1035,7 @@ function finalizeFieldType(
         return { status: "ok", value: val.value };
       }
       if (val.kind === "int" || val.kind === "timestamp") {
-        const safe = toSafeIntOrBigInt(val.value);
-        if (typeof safe === "bigint") {
-          return err("TYPE_MISMATCH_JSON", "Int64 outside JSON safe integer range");
-        }
-        return { status: "ok", value: safe };
+        return { status: "ok", value: toSafeIntOrBigInt(val.value) };
       }
       return err("TYPE_MISMATCH_JSON", `Field expects json, got ${String((val as PipelineValue).kind)}`);
     }
@@ -1071,6 +1064,23 @@ export function evaluateFieldValue(
   const transforms = field.transforms ?? [];
   const firstOp = transforms[0];
   const isDirectUnixS = firstOp?.op === "parse_time" && firstOp.format === "unix_s";
+
+  if (rawValue instanceof ExactJsonNumber) {
+    const entersJson = firstOp === undefined ? field.type === "json" : firstOp.op === "cast" && firstOp.to === "json";
+    const entersInt = firstOp === undefined ? field.type === "int" : firstOp.op === "cast" && firstOp.to === "int";
+    if (entersInt) {
+      const exact = parseExactJsonInteger(ExactJsonNumber.tokenOf(rawValue), 19);
+      if (exact.kind === "fractional") {
+        return err(firstOp === undefined ? "TYPE_MISMATCH_INT" : "CAST_FAILED", "JSON number is not an exact integer");
+      }
+      if (exact.kind === "huge_int" || exact.value < INT64_MIN || exact.value > INT64_MAX) {
+        return err("INT64_OVERFLOW", "JSON number overflows Int64");
+      }
+      rawValue = exact.value;
+    } else if (!entersJson) {
+      rawValue = Number(ExactJsonNumber.tokenOf(rawValue));
+    }
+  }
 
   let current: PipelineValue;
   if (typeof rawValue === "string") {

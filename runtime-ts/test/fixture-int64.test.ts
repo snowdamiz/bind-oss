@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { it } from "vitest";
 import {
+  canonicalizeJson,
+  ExactJsonNumber,
+  parseExactJson,
   compileParser,
   evaluateFieldValue,
   float64ToHex,
@@ -195,7 +198,7 @@ it("preserves leading-cast provenance even without an int output, and skips unre
   check(JSON.stringify(stringSpec).replace('"tests":[]', '"tests":' + tests), 1);
 });
 
-it("does not recover a prior integer after binary64 operations or change sibling types", () => {
+it("preserves exact JSON siblings without recovering a prior integer after binary64 operations", () => {
   const from = { path: "v" } as const;
   const mixed = spec({ kind: "object", shape: ["v"] }, [
     field("exact", from),
@@ -221,11 +224,11 @@ it("does not recover a prior integer after binary64 operations or change sibling
     float: { status: "ok", type: "float", value: float64ToHex(n) },
     castFloat: { status: "ok", type: "float", value: float64ToHex(n) },
     string: { status: "ok", type: "string", value: String(n) },
-    bool: error("cast_failed"), json: { status: "ok", type: "json", value: n },
+    bool: error("cast_failed"), json: { status: "ok", type: "json", value: 9007199254740993n },
     ts: { status: "ok", type: "timestamp", value: BigInt(n) },
   } });
   if (!out.matched) throw new Error("expected match");
-  assert.match(stringifyVectorJson(out), /"json":\{"status":"ok","type":"json","value":9007199254740992\}/);
+  assert.match(stringifyVectorJson(out), /"json":\{"status":"ok","type":"json","value":9007199254740993\}/);
 
   const zeroCases = parseFixturePayload(rawCase(mixed, '{"v":-0.0e2}'));
   assert.ok(Object.is((zeroCases[0]!.input as { v: number }).v, -0));
@@ -241,8 +244,8 @@ it("does not recover a prior integer after binary64 operations or change sibling
   ]);
   const jsonPayload = '{"v":9007199254740993,"payload":{"nested":{"ok":9007199254740993,"zero":-0}}}';
   const jsonCases = check(`${rawCase(jsonSpec, jsonPayload).slice(0, -1)},"expect":{"exact":9007199254740993,"fields":{"nested":{"ok":9007199254740993,"zero":-0}}}}`, 1).cases;
-  const exp = jsonCases[0]!.expect!.fields!["fields"] as unknown as { nested: { ok: number; zero: number } };
-  assert.equal(typeof exp.nested.ok, "number");
+  const exp = jsonCases[0]!.expect!.fields!["fields"] as unknown as { nested: { ok: bigint; zero: number } };
+  assert.equal(exp.nested.ok, 9007199254740993n);
   assert.ok(Object.is(exp.nested.zero, -0));
 });
 
@@ -265,4 +268,109 @@ it("keeps direct number/bigint inputs and programmatic vector cases on their exi
   assert.deepEqual(evaluateFieldValue(9007199254740993n, objectSpec.fields[0]!, {}), {
     status: "ok", value: 9007199254740993n, int64: 9007199254740993n,
   });
+});
+
+it("preserves exact structured JSON scalar, nested, escaped and duplicate source values", () => {
+  const from = { path: "v" } as const;
+  const parserSpec = spec({ kind: "object", shape: ["v"] }, [
+    field("as_json", from, "json"),
+    field("explicit", from, "json", [{ op: "cast", to: "json" }]),
+  ]);
+  const input = String.raw`{"v":{"x":9007199254740992,"\u0078":9007199254740993,"items":[9223372036854775807.0,9.223372036854775808e18,-9223372036854775808,1.000000000000000000001,-1e-400,1e+309,0.1,"9007199254740993"],"__proto__":{"y":9007199254740993}}}`;
+  const expected = '{"x":9007199254740993,"items":[9223372036854775807,9223372036854775808,-9223372036854775808,1.000000000000000000001,-1e-400,1e+309,0.1,"9007199254740993"],"__proto__":{"y":9007199254740993}}';
+  const { report, cases } = check(`${rawCase(parserSpec, input).slice(0,-1)},"expect":{"as_json":${expected},"explicit":${expected}}}`, 1);
+  const result = report.vectorResults[0]!.result;
+  assert.ok(result.matched);
+  assert.deepEqual(result.fields["as_json"], result.fields["explicit"]);
+  assert.equal(stringifyVectorJson(result.fields["as_json"]), `{"status":"ok","type":"json","value":${expected}}`);
+  assert.equal(Object.getPrototypeOf((cases[0]!.input as { v: object }).v), Object.prototype);
+
+  // Projections are field-local, not mutations of programmatic fixture inputs.
+  const mutable = cases[0]!.input as { v: { x: number } };
+  mutable.v.x = 17;
+  const changed = runVectorCases(cases);
+  assert.equal(changed.failed, 1);
+  const changedResult = changed.vectorResults[0]!.result;
+  assert.ok(changedResult.matched);
+  assert.match(stringifyVectorJson(changedResult), /"x":17/);
+  assert.match(stringifyVectorJson(changedResult), /9223372036854775807/);
+  // A programmatic mutation must not turn a sparse array into a shorter valid JSON array.
+  const sparse = parseFixturePayload(rawCase(parserSpec, '{"v":[9007199254740993]}'));
+  const array = (sparse[0]!.input as { v: unknown[] }).v;
+  array.length = 2;
+  const sparseResult = runVectorCases(sparse).vectorResults[0]!.result;
+  assert.ok(sparseResult.matched);
+  assert.equal(sparseResult.fields["as_json"]?.status, "parse_error");
+
+});
+
+it("checks decimal equality exactly and rejects a rounded, quoted or adjacent expected value", () => {
+  const parserSpec = spec({ kind: "args", strings: ["v=", ""] }, [field("as_json", { arg: 0 }, "json")]);
+  const pref = rawCase(parserSpec, '[9007199254740993.0]').slice(0, -1);
+  for (const expected of ["9007199254740993", "9.007199254740993e15", "90071992547409930e-1"]) {
+    check(`${pref},"expected":{"matched":true,"fields":{"as_json":{"status":"ok","type":"json","value":${expected}}}}}`, 1);
+  }
+  for (const expected of ["9007199254740992", "9007199254740993.1", '"9007199254740993"']) {
+    const raw = `${pref},"expected":{"matched":true,"fields":{"as_json":{"status":"ok","type":"json","value":${expected}}}}}`;
+    assert.equal(runVectorCases(parseFixturePayload(raw)).failed, 1, expected);
+  }
+});
+
+it("parses exact JSON holes and explicit JSON casts through the public parser API", () => {
+  const json = '{"value":[9007199254740993,9223372036854775808.0,0.100000000000000000001,1e-400,1e309]}';
+  const expected = '{"value":[9007199254740993,9223372036854775808,0.100000000000000000001,1e-400,1e+309]}';
+  const textSpec = spec({ kind: "text", segments: [{ lit: "v=" }, { hole: "v", class: "json" }] },
+    [field("as_json", { hole: "v" }, "json")]);
+  const castSpec = spec({ kind: "object", shape: ["v"] }, [
+    field("as_json", { path: "v" }, "json", [{ op: "cast", to: "json" }]),
+    field("encoded", { path: "v" }, "string", [{ op: "cast", to: "json" }, { op: "cast", to: "string" }]),
+  ]);
+  const text = toVectorResult(parseRecord(textSpec, "v=" + json));
+  const cast = toVectorResult(compileParser(castSpec).parse({ v: json }));
+  assert.ok(text.matched && cast.matched);
+  assert.equal(stringifyVectorJson(text.fields["as_json"]), `{"status":"ok","type":"json","value":${expected}}`);
+  assert.deepEqual(cast.fields["as_json"], text.fields["as_json"]);
+  assert.deepEqual(cast.fields["encoded"], { status: "ok", type: "string", value: expected });
+});
+
+it("preserves public JSON numeric values, deep nesting and invalid-token rejection", () => {
+  const raw = "[1,0.1,9007199254740993,9007199254740993.01,1e-999999,1e999999,-0]";
+  const value = parseExactJson(raw);
+  assert.ok(Array.isArray(value));
+  assert.equal(value[0], 1);
+  assert.equal(value[1], 0.1);
+  assert.equal(value[2], 9007199254740993n);
+  assert.ok(value[3] instanceof ExactJsonNumber);
+  assert.ok(Object.is(value[6], -0));
+  assert.equal(canonicalizeJson(value), "[1,0.1,9007199254740993,9007199254740993.01,1e-999999,1e+999999,-0]");
+  assert.equal(stringifyVectorJson(value), canonicalizeJson(value));
+  assert.throws(() => JSON.stringify(value), TypeError);
+  assert.throws(() => JSON.stringify(parseExactJson("0.100000000000000000001")), TypeError);
+  for (const invalid of ["", " 1", "01", "1.", "1e", "+1", "1,2", '1},"key":2']) {
+    assert.throws(() => new ExactJsonNumber(invalid), SyntaxError, invalid);
+  }
+  const depth = 20000;
+  const deep = "[".repeat(depth) + "9007199254740993" + "]".repeat(depth);
+  assert.equal(stringifyVectorJson(parseExactJson(deep)), deep);
+});
+
+it("keeps exact fractional JSON and typed binary64 inputs on distinct public conversion paths", () => {
+  const from = { path: "v" } as const;
+  const parserSpec = spec({ kind: "object", shape: ["v"] }, [
+    field("as_json", from, "json"),
+    field("as_float", from, "float"),
+    field("as_int", from, "int"),
+  ]);
+  const v = parseExactJson("1.000000000000000000001");
+  const result = toVectorResult(compileParser(parserSpec).parse({ v }));
+  assert.ok(result.matched);
+  assert.equal(stringifyVectorJson(result.fields["as_json"]), '{"status":"ok","type":"json","value":1.000000000000000000001}');
+  assert.deepEqual(result.fields["as_float"], { status: "ok", type: "float", value: float64ToHex(1) });
+  assert.deepEqual(result.fields["as_int"], error("type_mismatch"));
+
+  const template = rawCase(parserSpec, '{"v":1.000000000000000000001}').slice(0, -1);
+  for (const [expected, passes] of [["1.000000000000000000001", true], ["1000000000000000000001e-21", true], ["1", false], ["1.000000000000000000002", false]]) {
+    const cases = parseFixturePayload(`${template},"expect":{"as_json":${expected}}}`);
+    assert.equal(runVectorCases(cases).failed, passes ? 0 : 1, String(expected));
+  }
 });

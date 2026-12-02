@@ -1,6 +1,5 @@
-// JSON source metadata is separate from the parsed value. Ordinary float,
-// string, JSON, timestamp and scale consumers continue to see JSON.parse's
-// values, not wrappers or BigInts.
+// JSON source metadata is separate from ordinary decoded values. Only the
+// typed Int64 and JSON-value lanes project exact numeric source tokens.
 const numberSources = new WeakMap();
 
 const JSON_NUMBER = /(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?/;
@@ -116,4 +115,72 @@ export function exactJsonInt64(token) {
   return integer < INT64_MIN || integer > INT64_MAX
     ? { kind: "overflow" }
     : { kind: "int", value: integer };
+}
+
+// The reference's JSON lane retains decimal values separately from the typed
+// Int64 and binary64 lanes. Compare normalized coefficient/exponent pairs
+// instead of comparing the rounded Number values of the source tokens.
+export class ExactDecimal {
+  constructor(token) {
+    if (!isJsonNumberToken(token)) throw new SyntaxError("Invalid JSON number");
+    this.token = token;
+    Object.freeze(this);
+  }
+}
+
+function decimalIdentity(token) {
+  const [, sign, whole, fraction = "", exponent = "0"] = FULL_JSON_NUMBER.exec(token);
+  const significant = (whole + fraction).replace(/^0+/, "");
+  if (!significant) return sign + "0";
+  const digits = significant.replace(/0+$/, "");
+  const shift = BigInt(exponent) - BigInt(fraction.length) + BigInt(significant.length - digits.length);
+  return sign + digits + "e" + shift.toString();
+}
+
+export function exactDecimalIdentity(value) {
+  if (value instanceof ExactDecimal) return decimalIdentity(value.token);
+  if (typeof value === "bigint") return decimalIdentity(value.toString());
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return decimalIdentity(Object.is(value, -0) ? "-0" : String(value));
+  }
+  return undefined;
+}
+
+function exactStructuredNumber(value, source) {
+  if (source === undefined) return value;
+  const exact = exactJsonInt64(source);
+  if (exact.kind === "int" && !Number.isSafeInteger(Number(exact.value))) return exact.value;
+  if (exactDecimalIdentity(value) === decimalIdentity(source)) return value;
+  // The JSON field is not an Int64 field. An integral value outside that
+  // range is still a JSON number; retain its exact decimal representation.
+  const identity = decimalIdentity(source);
+  const [, digits, shift] = /^(-?[0-9]+)e(-?[0-9]+)$/.exec(identity) ?? [];
+  if (digits && Number(shift) >= 0 && digits.replace("-", "").length + Number(shift) <= 19) {
+    return BigInt(digits) * 10n ** BigInt(shift);
+  }
+  return new ExactDecimal(source);
+}
+
+export function exactStructuredJson(value, source) {
+  if (typeof value === "number") return exactStructuredNumber(value, source);
+  if (value === null || typeof value !== "object" || value instanceof ExactDecimal) return value;
+  const copy = (node) => Array.isArray(node) ? [...node] : { ...node };
+  const result = copy(value);
+  const pending = [[value, result]];
+  const copies = new Map([[value, result]]);
+  while (pending.length > 0) {
+    const [node, output] = pending.pop();
+    for (const [key, child] of Object.entries(node)) {
+      if (typeof child === "number") {
+        output[key] = exactStructuredNumber(child, numberSource(node, key));
+      } else if (child !== null && typeof child === "object" && !(child instanceof ExactDecimal)) {
+        if (!copies.has(child)) {
+          copies.set(child, copy(child));
+          pending.push([child, copies.get(child)]);
+        }
+        output[key] = copies.get(child);
+      }
+    }
+  }
+  return result;
 }

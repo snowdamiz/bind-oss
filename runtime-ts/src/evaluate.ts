@@ -39,6 +39,7 @@ import {
 import { resolveReferenceYear } from "./time.js";
 import { evaluateFieldValue, type TransformOutcome } from "./transforms.js";
 import { encodeUtf8, hasOwn, INT64_MAX, INT64_MIN } from "./utf8.js";
+import { exactJsonValue, numberSource } from "./json-number.js";
 import { parseExactJsonInteger } from "./json-integer.js";
 
 interface CompiledField {
@@ -58,6 +59,20 @@ export type FixtureNumberLexeme = (
   path: readonly string[] | number,
   value: number,
 ) => string | undefined;
+
+/** Resolve the numeric token of a bound value from its owning JSON container. */
+export const boundNumberSource: FixtureNumberLexeme = (record, path, value) => {
+  if (typeof path === "number") return numberSource(record, path, value);
+  let owner: unknown = record;
+  for (let i = 0; i < path.length; i++) {
+    if (!isPlainObject(owner)) return undefined;
+    const key = path[i]!;
+    if (!hasOwn(owner, key)) return undefined;
+    if (i === path.length - 1) return numberSource(owner, key, value);
+    owner = owner[key];
+  }
+  return undefined;
+};
 
 export interface FixtureParser extends CompiledParser {
   parse(input: RecordInput, options?: RuntimeOptions, numberLexeme?: FixtureNumberLexeme): ParseResult;
@@ -96,6 +111,12 @@ function evaluateBoundFieldValue(
       // operation produces binary64, subsequent casts use that represented value.
       return evaluateFieldValue(exact.value, field, options);
     }
+  }
+  const first = field.transforms?.[0];
+  const entersJson = first === undefined ? field.type === "json" : first.op === "cast" && first.to === "json";
+  if (entersJson || (value !== null && typeof value === "object")) {
+    const source = typeof value === "number" ? boundNumberSource(record, path, value) : undefined;
+    return evaluateFieldValue(exactJsonValue(value, source), field, options);
   }
   return evaluateFieldValue(value, field, options);
 }

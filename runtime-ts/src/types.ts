@@ -187,6 +187,8 @@ export interface ParserField {
 }
 
 export type JsonValue =
+  | import("./json-number.js").ExactJsonNumber
+  | bigint
   | string
   | number
   | boolean

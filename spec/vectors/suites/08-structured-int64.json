@@ -10801,6 +10801,721 @@
           }
         }
       }
+    },
+    {
+      "id": "vec_structured_json_object_above_safe",
+      "description": "Exact structured JSON number 9007199254740993 from retained T2.1.6 disagreements",
+      "tags": [
+        "boundary:structured_json_number",
+        "match:object"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_08objectjson",
+        "event": "conformance.structured_int64.object",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "object",
+          "shape": [
+            "payload.v"
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_08objectjson0",
+            "name": "as_json",
+            "from": {
+              "path": "payload.v"
+            },
+            "type": "json",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "object": {
+              "payload": {
+                "v": 9007199254740993
+              }
+            },
+            "expect": {
+              "as_json": 9007199254740993
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "object",
+        "object": {
+          "payload": {
+            "v": 9007199254740993
+          }
+        }
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "as_json": {
+            "status": "ok",
+            "type": "json",
+            "value": 9007199254740993
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_structured_json_object_max",
+      "description": "Exact structured JSON number 9223372036854775807 from retained T2.1.6 disagreements",
+      "tags": [
+        "boundary:structured_json_number",
+        "match:object"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_08objectjson",
+        "event": "conformance.structured_int64.object",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "object",
+          "shape": [
+            "payload.v"
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_08objectjson0",
+            "name": "as_json",
+            "from": {
+              "path": "payload.v"
+            },
+            "type": "json",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "object": {
+              "payload": {
+                "v": 9007199254740993
+              }
+            },
+            "expect": {
+              "as_json": 9007199254740993
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "object",
+        "object": {
+          "payload": {
+            "v": 9223372036854775807
+          }
+        }
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "as_json": {
+            "status": "ok",
+            "type": "json",
+            "value": 9223372036854775807
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_structured_json_object_min",
+      "description": "Exact structured JSON number -9223372036854775808 from retained T2.1.6 disagreements",
+      "tags": [
+        "boundary:structured_json_number",
+        "match:object"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_08objectjson",
+        "event": "conformance.structured_int64.object",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "object",
+          "shape": [
+            "payload.v"
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_08objectjson0",
+            "name": "as_json",
+            "from": {
+              "path": "payload.v"
+            },
+            "type": "json",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "object": {
+              "payload": {
+                "v": 9007199254740993
+              }
+            },
+            "expect": {
+              "as_json": 9007199254740993
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "object",
+        "object": {
+          "payload": {
+            "v": -9223372036854775808
+          }
+        }
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "as_json": {
+            "status": "ok",
+            "type": "json",
+            "value": -9223372036854775808
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_structured_json_object_max_decimal",
+      "description": "Exact structured JSON number 9223372036854775807.0 from retained T2.1.6 disagreements",
+      "tags": [
+        "boundary:structured_json_number",
+        "match:object"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_08objectjson",
+        "event": "conformance.structured_int64.object",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "object",
+          "shape": [
+            "payload.v"
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_08objectjson0",
+            "name": "as_json",
+            "from": {
+              "path": "payload.v"
+            },
+            "type": "json",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "object": {
+              "payload": {
+                "v": 9007199254740993
+              }
+            },
+            "expect": {
+              "as_json": 9007199254740993
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "object",
+        "object": {
+          "payload": {
+            "v": 9223372036854775807.0
+          }
+        }
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "as_json": {
+            "status": "ok",
+            "type": "json",
+            "value": 9223372036854775807
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_structured_json_object_above_max_decimal",
+      "description": "Exact structured JSON number 9223372036854775808.0 from retained T2.1.6 disagreements",
+      "tags": [
+        "boundary:structured_json_number",
+        "match:object"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_08objectjson",
+        "event": "conformance.structured_int64.object",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "mined"
+        },
+        "match": {
+          "kind": "object",
+          "shape": [
+            "payload.v"
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_08objectjson0",
+            "name": "as_json",
+            "from": {
+              "path": "payload.v"
+            },
+            "type": "json",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "object": {
+              "payload": {
+                "v": 9007199254740993
+              }
+            },
+            "expect": {
+              "as_json": 9007199254740993
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "object",
+        "object": {
+          "payload": {
+            "v": 9223372036854775808.0
+          }
+        }
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "as_json": {
+            "status": "ok",
+            "type": "json",
+            "value": 9223372036854775808
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_structured_json_args_above_safe",
+      "description": "Exact structured JSON number 9007199254740993 from retained T2.1.6 disagreements",
+      "tags": [
+        "boundary:structured_json_number",
+        "match:args"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_08argsjson",
+        "event": "conformance.structured_int64.args",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "sdk_template"
+        },
+        "match": {
+          "kind": "args",
+          "strings": [
+            "label=",
+            " v=",
+            ""
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_08argsjson0",
+            "name": "as_json",
+            "from": {
+              "arg": 1
+            },
+            "type": "json",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "args": [
+              "label",
+              9007199254740993
+            ],
+            "expect": {
+              "as_json": 9007199254740993
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "args",
+        "strings": [
+          "label=",
+          " v=",
+          ""
+        ],
+        "args": [
+          "label",
+          9007199254740993
+        ]
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "as_json": {
+            "status": "ok",
+            "type": "json",
+            "value": 9007199254740993
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_structured_json_args_max",
+      "description": "Exact structured JSON number 9223372036854775807 from retained T2.1.6 disagreements",
+      "tags": [
+        "boundary:structured_json_number",
+        "match:args"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_08argsjson",
+        "event": "conformance.structured_int64.args",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "sdk_template"
+        },
+        "match": {
+          "kind": "args",
+          "strings": [
+            "label=",
+            " v=",
+            ""
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_08argsjson0",
+            "name": "as_json",
+            "from": {
+              "arg": 1
+            },
+            "type": "json",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "args": [
+              "label",
+              9007199254740993
+            ],
+            "expect": {
+              "as_json": 9007199254740993
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "args",
+        "strings": [
+          "label=",
+          " v=",
+          ""
+        ],
+        "args": [
+          "label",
+          9223372036854775807
+        ]
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "as_json": {
+            "status": "ok",
+            "type": "json",
+            "value": 9223372036854775807
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_structured_json_args_min",
+      "description": "Exact structured JSON number -9223372036854775808 from retained T2.1.6 disagreements",
+      "tags": [
+        "boundary:structured_json_number",
+        "match:args"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_08argsjson",
+        "event": "conformance.structured_int64.args",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "sdk_template"
+        },
+        "match": {
+          "kind": "args",
+          "strings": [
+            "label=",
+            " v=",
+            ""
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_08argsjson0",
+            "name": "as_json",
+            "from": {
+              "arg": 1
+            },
+            "type": "json",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "args": [
+              "label",
+              9007199254740993
+            ],
+            "expect": {
+              "as_json": 9007199254740993
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "args",
+        "strings": [
+          "label=",
+          " v=",
+          ""
+        ],
+        "args": [
+          "label",
+          -9223372036854775808
+        ]
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "as_json": {
+            "status": "ok",
+            "type": "json",
+            "value": -9223372036854775808
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_structured_json_args_max_decimal",
+      "description": "Exact structured JSON number 9223372036854775807.0 from retained T2.1.6 disagreements",
+      "tags": [
+        "boundary:structured_json_number",
+        "match:args"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_08argsjson",
+        "event": "conformance.structured_int64.args",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "sdk_template"
+        },
+        "match": {
+          "kind": "args",
+          "strings": [
+            "label=",
+            " v=",
+            ""
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_08argsjson0",
+            "name": "as_json",
+            "from": {
+              "arg": 1
+            },
+            "type": "json",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "args": [
+              "label",
+              9007199254740993
+            ],
+            "expect": {
+              "as_json": 9007199254740993
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "args",
+        "strings": [
+          "label=",
+          " v=",
+          ""
+        ],
+        "args": [
+          "label",
+          9223372036854775807.0
+        ]
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "as_json": {
+            "status": "ok",
+            "type": "json",
+            "value": 9223372036854775807
+          }
+        }
+      }
+    },
+    {
+      "id": "vec_structured_json_args_above_max_decimal",
+      "description": "Exact structured JSON number 9223372036854775808.0 from retained T2.1.6 disagreements",
+      "tags": [
+        "boundary:structured_json_number",
+        "match:args"
+      ],
+      "sql": {
+        "supported": true
+      },
+      "spec": {
+        "spec_version": 1,
+        "template": "tpl_08argsjson",
+        "event": "conformance.structured_int64.args",
+        "version": 1,
+        "status": "active",
+        "origin": "agent",
+        "source": {
+          "kind": "sdk_template"
+        },
+        "match": {
+          "kind": "args",
+          "strings": [
+            "label=",
+            " v=",
+            ""
+          ]
+        },
+        "fields": [
+          {
+            "id": "fld_08argsjson0",
+            "name": "as_json",
+            "from": {
+              "arg": 1
+            },
+            "type": "json",
+            "semantic": "unknown"
+          }
+        ],
+        "tests": [
+          {
+            "args": [
+              "label",
+              9007199254740993
+            ],
+            "expect": {
+              "as_json": 9007199254740993
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "args",
+        "strings": [
+          "label=",
+          " v=",
+          ""
+        ],
+        "args": [
+          "label",
+          9223372036854775808.0
+        ]
+      },
+      "expected": {
+        "matched": true,
+        "fields": {
+          "as_json": {
+            "status": "ok",
+            "type": "json",
+            "value": 9223372036854775808
+          }
+        }
+      }
     }
   ]
 }

@@ -93,7 +93,7 @@ describe("Structured Int64 source tokens", () => {
   it("validates the new shared suite (schemas, reference outputs and all embedded tests) deterministically", () => {
     const rebuilt = buildAllArtifacts().suiteFiles.find((f) => f.relFile === "suites/08-structured-int64.json");
     assert.equal(rebuilt.jsonText, suiteRaw);
-    assert.equal(suite.vectors.length, 74);
+    assert.equal(suite.vectors.length, 84);
     assert.deepEqual(validateVectorSuiteDocument(suite, validator), []);
   });
 
@@ -115,7 +115,7 @@ describe("Structured Int64 source tokens", () => {
     assert.equal(raw.fields.cast_float.value, programmatic.fields.cast_float.value);
   });
 
-  it("does not apply typed integer source conversion inside JSON values", () => {
+  it("retains exact JSON numbers independently of typed integer source conversion", () => {
     const v = suite.vectors.find((v) => v.id === "vec_structured_int64_object_above_safe");
     const spec = {
       ...v.spec,
@@ -127,9 +127,28 @@ describe("Structured Int64 source tokens", () => {
     const withSources = evaluateVector(spec, v.input, suite.context);
     const decodedOnly = evaluateVector(spec, structuredClone(v.input), suite.context);
     assert.equal(withSources.fields.implicit.value, "9007199254740993");
-    // This isolates the scope of the reference change, without making the
-    // JS representation of ordinary JSON a cross-runtime conformance rule.
-    assert.deepEqual(withSources.fields.json, decodedOnly.fields.json);
+    assert.deepEqual(withSources.fields.json, { status: "ok", type: "json", value: { v: 9007199254740993n } });
+    assert.deepEqual(decodedOnly.fields.json, { status: "ok", type: "json", value: { v: 9007199254740992 } });
+  });
+
+  it("rejects rounded JSON expectations at both vector and embedded-test boundaries", () => {
+    const v = suite.vectors.find((v) => v.id === "vec_structured_json_object_above_safe");
+    for (const token of ["9007199254740993", "9.007199254740993e15", "90071992547409930e-1", "9007199254740992", "9007199254740993.1"]) {
+      const source = rawNumber("9007199254740993");
+      const expected = rawNumber(token);
+      const testVector = {
+        ...v,
+        input: { kind: "object", object: { payload: { v: source } } },
+        expected: { matched: true, fields: { as_json: { status: "ok", type: "json", value: expected } } },
+        spec: { ...v.spec, tests: [{ object: { payload: { v: source } }, expect: { as_json: expected } }] },
+      };
+      const doc = parseJsonWithNumberSources(stringifyVectorDocument({ ...suite, vectors: [testVector] }));
+      const errors = validateVectorSuiteDocument(doc, validator);
+      if (token === "9007199254740992" || token === "9007199254740993.1") {
+        assert.ok(errors.some((e) => e.includes("reference evaluator mismatch")), token);
+        assert.ok(errors.some((e) => e.includes("spec.tests[0] expectation mismatch")), token);
+      } else assert.deepEqual(errors, [], token);
+    }
   });
 
   it("checks embedded object/args int expectations using their exact numeric source, not their rounded doubles", () => {
