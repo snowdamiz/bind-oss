@@ -13,12 +13,23 @@ let package = Package(
             name: "Bind",
             targets: ["Bind"]
         ),
+        .library(name: "BindSwiftLog", targets: ["BindSwiftLog"]),
     ],
-    dependencies: [],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-log.git", exact: "1.16.2"),
+    ],
     targets: [
         .target(
             name: "Bind",
             dependencies: []
+        ),
+        .target(
+            name: "BindSwiftLog",
+            dependencies: ["Bind", .product(name: "Logging", package: "swift-log")]
+        ),
+        .testTarget(
+            name: "BindSwiftLogTests",
+            dependencies: ["BindSwiftLog", "Bind", .product(name: "Logging", package: "swift-log")]
         ),
         .testTarget(
             name: "BindTests",
