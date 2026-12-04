@@ -50,6 +50,12 @@ public final class BindClient: BindRecordSink, @unchecked Sendable {
     private let environmentMonitor: any BindEnvironmentMonitor
     private let lifecycleObserver: BindLifecycleObserver?
     private let transport: any BindBatchTransport
+    #if os(iOS) || os(macOS)
+    private enum OSLogCapture {
+        case idle, active(BindOSLogPoller), closed
+    }
+    private let osLogCapture = BindLockedState<OSLogCapture>(.idle)
+    #endif
 
     public init(
         configuration: BindConfiguration,
@@ -107,9 +113,43 @@ public final class BindClient: BindRecordSink, @unchecked Sendable {
     }
 
     deinit {
+        #if os(iOS) || os(macOS)
+        closeOSLogCapture()
+        #endif
         environmentMonitor.stop()
         lifecycleObserver?.stop()
     }
+
+    #if os(iOS) || os(macOS)
+    /// Opts this client into polling only newly logged entries in its own process
+    /// with the exact non-empty subsystem and category. Returns false for invalid
+    /// settings, an already active capture, or a shutdown client.
+    @discardableResult
+    public func startOSLogCapture(subsystem: String, category: String, interval: TimeInterval = 30) -> Bool {
+        guard !subsystem.isEmpty, !category.isEmpty, (10...300).contains(interval) else { return false }
+        return osLogCapture.withLock { capture in
+            guard case .idle = capture else { return false }
+            capture = .active(BindOSLogPoller(client: self, subsystem: subsystem, category: category, interval: interval))
+            return true
+        }
+    }
+
+    /// Stops capture without discarding records that have already entered the SDK queue.
+    public func stopOSLogCapture() {
+        osLogCapture.withLock { capture in
+            guard case let .active(poller) = capture else { return }
+            poller.stop()
+            capture = .idle
+        }
+    }
+
+    private func closeOSLogCapture() {
+        osLogCapture.withLock { capture in
+            if case let .active(poller) = capture { poller.stop() }
+            capture = .closed
+        }
+    }
+    #endif
 
     /// Captures a record into the bounded in-memory queue without blocking or throwing.
     public func receive(_ record: BindRecord) {
@@ -154,6 +194,9 @@ public final class BindClient: BindRecordSink, @unchecked Sendable {
 
     /// Stops background monitors/timers synchronously (used by `Bind.reset()`).
     internal func cancelSynchronously() {
+        #if os(iOS) || os(macOS)
+        closeOSLogCapture()
+        #endif
         environmentMonitor.stop()
         lifecycleObserver?.stop()
         let engineRef = self.engine
@@ -166,6 +209,9 @@ public final class BindClient: BindRecordSink, @unchecked Sendable {
 
     /// Flushes remaining eligible records, stops monitors and timers, and invalidates network sessions.
     public func shutdown() async {
+        #if os(iOS) || os(macOS)
+        closeOSLogCapture()
+        #endif
         environmentMonitor.stop()
         lifecycleObserver?.stop()
         await engine.shutdown()
