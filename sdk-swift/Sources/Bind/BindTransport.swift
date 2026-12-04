@@ -67,7 +67,11 @@ public final class BindURLSessionTransport: BindBatchTransport, @unchecked Senda
 
     public init(configuration: BindConfiguration) {
         let fgConfig = URLSessionConfiguration.ephemeral
+        #if os(Linux)
+        fgConfig.timeoutIntervalForRequest = configuration.retry.requestTimeout.rounded(.up)
+        #else
         fgConfig.timeoutIntervalForRequest = configuration.retry.requestTimeout
+        #endif
         fgConfig.timeoutIntervalForResource = max(configuration.retry.requestTimeout * 2, 60)
         fgConfig.httpShouldSetCookies = false
         fgConfig.urlCache = nil
@@ -88,8 +92,33 @@ public final class BindURLSessionTransport: BindBatchTransport, @unchecked Senda
 
     public func send(batch: BindPreparedBatch, request: URLRequest) async -> BindUploadOutcome {
         let maxRetryAfter = self.maxRetryAfter
+        #if os(Linux)
+        // FoundationNetworking 6.2.1 truncates seconds before converting to milliseconds.
+        // Keep its timer from expiring early, and enforce the fractional deadline ourselves.
+        var request = request
+        let timeout = request.timeoutInterval
+        let fractionalTimeout = timeout < timeout.rounded(.up) ? timeout : nil
+        if fractionalTimeout != nil {
+            request.timeoutInterval = timeout.rounded(.up)
+        }
+        #endif
         return await withCheckedContinuation { continuation in
+            #if os(Linux)
+            let deadline = fractionalTimeout.map { _ in
+                BindLockedState((watchdog: Optional<Task<Void, Never>>.none, completed: false, expired: false))
+            }
+            #endif
             let task = foregroundSession.uploadTask(with: request, from: batch.compressedPayload) { _, response, error in
+                #if os(Linux)
+                let expired = deadline?.withLock { state in
+                    state.completed = true
+                    state.watchdog?.cancel()
+                    state.watchdog = nil
+                    return state.expired
+                } ?? false
+                let error: (any Error)? = expired && (error as? URLError)?.code == .cancelled
+                    ? URLError(.timedOut) : error
+                #endif
                 let outcome = Self.classify(
                     response: response,
                     error: error,
@@ -97,6 +126,30 @@ public final class BindURLSessionTransport: BindBatchTransport, @unchecked Senda
                 )
                 continuation.resume(returning: outcome)
             }
+            #if os(Linux)
+            if let deadline, let fractionalTimeout {
+                let clock = ContinuousClock()
+                let expiresAt = clock.now.advanced(by: .seconds(fractionalTimeout))
+                deadline.withLock { state in
+                    guard !state.completed else { return }
+                    state.watchdog = Task {
+                        do {
+                            try await clock.sleep(until: expiresAt)
+                        } catch {
+                            return
+                        }
+                        let shouldCancel = deadline.withLock { state in
+                            guard !state.completed else { return false }
+                            state.expired = true
+                            return true
+                        }
+                        if shouldCancel {
+                            task.cancel()
+                        }
+                    }
+                }
+            }
+            #endif
             task.resume()
         }
     }

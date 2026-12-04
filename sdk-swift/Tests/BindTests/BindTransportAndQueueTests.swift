@@ -358,6 +358,46 @@ final class BindTransportAndQueueTests: XCTestCase {
         await client.shutdown()
     }
 
+    func testFractionalRequestTimeoutAcceptsTimelyResponseAndRejectsLateResponse() async throws {
+        let server = try FakeBindServer()
+        defer { server.stop() }
+        server.enqueueResponses([
+            FakeServerResponse(statusCode: 200, delaySeconds: 0.1),
+            FakeServerResponse(statusCode: 200, delaySeconds: 0.8),
+        ])
+
+        let config = BindConfiguration(
+            ingestKey: "bk_fractional_timeout_fixture",
+            service: "svc", env: "test", release: "1",
+            endpoint: server.baseURL,
+            retry: BindRetryConfiguration(requestTimeout: 0.5),
+            enableLifecycleFlush: false
+        )
+        let transport = BindURLSessionTransport(configuration: config)
+        defer { transport.invalidate() }
+        let batch = try BindPreparedBatch.prepare(envelope: BindBatchEnvelope(
+            service: "svc", env: "test", release: "1", records: []
+        ))
+        let request = batch.makeURLRequest(configuration: config)
+
+        let timely = await transport.send(batch: batch, request: request)
+        XCTAssertEqual(timely, .success(statusCode: 200))
+
+        let delayed = await transport.send(batch: batch, request: request)
+        guard case .retryable(statusCode: nil, retryAfter: nil, reason: let reason) = delayed else {
+            XCTFail("Response delayed past the fractional request timeout must be retryable; got \(delayed)")
+            return
+        }
+        XCTAssertFalse(reason.isEmpty)
+        #if os(Linux)
+        XCTAssertEqual(reason, URLError(.timedOut).localizedDescription)
+        #endif
+        let requests = server.requests
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(requests.map { $0.envelope?.batchID }, [batch.batchID, batch.batchID])
+        XCTAssertEqual(requests.map(\.rawBody), [batch.compressedPayload, batch.compressedPayload])
+    }
+
     func testNetworkTimeoutAndDisconnectRetryWithSameBatchID() async throws {
         let server = try FakeBindServer()
         defer { server.stop() }
