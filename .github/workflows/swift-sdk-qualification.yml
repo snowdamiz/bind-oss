@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'sdk-swift/**'
+      - 'examples/swift-vapor/**'
       - .github/workflows/swift-sdk-qualification.yml
   workflow_dispatch:
 
@@ -35,3 +36,20 @@ jobs:
         run: swift test
       - name: Release build without warnings
         run: swift build -c release -Xswiftc -warnings-as-errors
+
+  swift-vapor-example:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: examples/swift-vapor
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      # Patched swift-crypto requires SE-0487 (first available in Swift 6.2.3).
+      # The pinned setup-swift action does not list 6.2.4; the official image does.
+      # Keep the independent SDK core matrix pinned to 6.2.1.
+      - name: Exercise real Vapor SwiftLog delivery on Linux
+        run: bash ci-linux.sh
