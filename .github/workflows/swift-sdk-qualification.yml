@@ -54,6 +54,10 @@ jobs:
       - name: Build and test on a dedicated iOS simulator
         run: |
           set -euo pipefail
+          # Xcode 26 can select macOS SwiftSyntax prebuilts for the iOS simulator.
+          # Use Apple's documented source-build preference on this ephemeral runner.
+          defaults write com.apple.dt.Xcode IDEPackageEnablePrebuilts -bool NO
+          scratch=$(mktemp -d "$RUNNER_TEMP/bind-ios.XXXXXX")
           xcodebuild -version
           xcrun swift --version
           xcrun simctl list runtimes
@@ -63,6 +67,7 @@ jobs:
           xcrun simctl bootstatus "$simulator" -b
           xcrun simctl list devices booted
           xcodebuild -scheme Bind-Package -destination "platform=iOS Simulator,id=$simulator" \
+            -derivedDataPath "$scratch/DerivedData" -clonedSourcePackagesDirPath "$scratch/SourcePackages" \
             -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile test
 
   swift-vapor-example:
