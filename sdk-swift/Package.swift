@@ -21,7 +21,8 @@ let package = Package(
     targets: [
         .target(
             name: "Bind",
-            dependencies: []
+            dependencies: [],
+            resources: [.process("PrivacyInfo.xcprivacy")]
         ),
         .target(
             name: "BindSwiftLog",

@@ -37,6 +37,34 @@ jobs:
       - name: Release build without warnings
         run: swift build -c release -Xswiftc -warnings-as-errors
 
+  swift-ios:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      # The runner image includes this Xcode and iOS 26.2 runtime.
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    defaults:
+      run:
+        shell: bash
+        working-directory: sdk-swift
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Build and test on a dedicated iOS simulator
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun swift --version
+          xcrun simctl list runtimes
+          simulator=$(xcrun simctl create Bind-CI com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-26-2)
+          trap 'xcrun simctl shutdown "$simulator" || true; xcrun simctl delete "$simulator"' EXIT
+          xcrun simctl boot "$simulator"
+          xcrun simctl bootstatus "$simulator" -b
+          xcrun simctl list devices booted
+          xcodebuild -scheme Bind-Package -destination "platform=iOS Simulator,id=$simulator" \
+            -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile test
+
   swift-vapor-example:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
