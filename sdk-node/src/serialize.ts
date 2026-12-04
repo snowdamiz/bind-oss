@@ -1,3 +1,4 @@
+import { notifyDiagnostic } from "./capture-scope.js";
 import type { JsonArray, JsonObject, JsonValue, TransportError } from "./types.js";
 
 export const MAX_NORMALIZE_DEPTH = 32;
@@ -27,15 +28,7 @@ function reportCaptureError(
   if (!onError) {
     return;
   }
-  try {
-    onError({
-      code: "capture_error",
-      message,
-      cause,
-    });
-  } catch {
-    // Never allow diagnostic callbacks to throw into customer code.
-  }
+  notifyDiagnostic(() => onError({ code: "capture_error", message, cause }));
 }
 
 function normalizeErrorObject(
