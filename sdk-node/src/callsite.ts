@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as moduleApi from "node:module";
 import * as path from "node:path";
+import { notifyDiagnostic } from "./capture-scope.js";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type {
   CallSite,
@@ -725,14 +726,6 @@ export class CallSiteResolver {
     if (!this.onError) {
       return;
     }
-    try {
-      this.onError({
-        code: "callsite_error",
-        message,
-        cause,
-      });
-    } catch {
-      // Never allow user diagnostic callbacks to throw into customer code.
-    }
+    notifyDiagnostic(() => this.onError?.({ code: "callsite_error", message, cause }));
   }
 }

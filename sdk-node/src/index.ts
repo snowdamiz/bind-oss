@@ -100,3 +100,13 @@ export {
   type TransportStats,
   type WireRecord,
 } from "./types.js";
+export { patchConsole, type ConsolePatchOptions, type ConsoleTarget } from "./console.js";
+export {
+  createPinoStream,
+  createWinstonStream,
+  type LoggerStreamOptions,
+  type PinoStreamOptions,
+  type PinoStream,
+  type WinstonStreamOptions,
+} from "./logger-streams.js";
+export type { WinstonLoggerSource } from "./winston-ingress.js";

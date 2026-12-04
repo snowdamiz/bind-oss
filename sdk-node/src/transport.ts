@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { gzip as gzipCallback } from "node:zlib";
 import { promisify } from "node:util";
+import { notifyDiagnostic } from "./capture-scope.js";
 import { createNanosecondClock } from "./clock.js";
 import {
   buildIdentityPayloadFragment,
@@ -954,11 +955,7 @@ export class BatchTransport implements RecordSink {
     if (!this.onError) {
       return;
     }
-    try {
-      this.onError(error);
-    } catch {
-      // Never allow user error callbacks to throw back into customer code.
-    }
+    notifyDiagnostic(() => this.onError?.(error));
   }
 }
 

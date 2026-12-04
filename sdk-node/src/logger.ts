@@ -1,8 +1,10 @@
+import { bridgeCaptureSuppressed, notifyDiagnostic, withinBridgeCapture } from "./capture-scope.js";
 import { CallSiteResolver } from "./callsite.js";
 import {
   normalizeStructuredFields,
   normalizeTemplateArgs,
   renderTemplateBody,
+  type CaptureErrorReporter,
 } from "./serialize.js";
 import {
   Severity,
@@ -51,11 +53,7 @@ function reportErrorSafe(
   if (!onError) {
     return;
   }
-  try {
-    onError(error);
-  } catch {
-    // Never allow diagnostic callbacks to throw into customer code.
-  }
+  notifyDiagnostic(() => onError(error));
 }
 
 export function isTemplateStringsArray(value: unknown): value is TemplateStringsArray {
@@ -452,6 +450,28 @@ export class BindLoggerCore implements InternalLoggerTarget {
       });
       return false;
     }
+  }
+
+  /** @internal Capture an external logging route without inventing a named event. */
+  captureExternal(
+    build: (onError: CaptureErrorReporter | undefined) => LogRecordInput,
+    knownOrdinaryIngress = false,
+  ): boolean {
+    if (!knownOrdinaryIngress && bridgeCaptureSuppressed()) {
+      return false;
+    }
+    return withinBridgeCapture(() => {
+      try {
+        return this.enqueueSafely(build(this.onError));
+      } catch (cause) {
+        reportErrorSafe(this.onError, {
+          code: "capture_error",
+          message: "External log capture failed",
+          cause,
+        });
+        return false;
+      }
+    });
   }
 
   private emitTaggedTemplate(

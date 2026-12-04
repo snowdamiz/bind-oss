@@ -18,3 +18,6 @@ export function emitWireRecords(logger: Logger): void {
   logger.info`order ${orderId} paid ${cents} in ${42}ms`;
   logger.info("order.paid", { orderId, cents, currency: "USD", retry: false });
 }
+export function emitConsoleRecord(target: Pick<Console, "log">): void {
+  target.log("count %d", 3);
+}
