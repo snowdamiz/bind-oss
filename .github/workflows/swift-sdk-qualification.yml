@@ -49,13 +49,7 @@ jobs:
         with:
           persist-credentials: false
       # Patched swift-crypto requires SE-0487 (first available in Swift 6.2.3).
+      # The pinned setup-swift action does not list 6.2.4; the official image does.
       # Keep the independent SDK core matrix pinned to 6.2.1.
-      - uses: swift-actions/setup-swift@7ca6abe6b3b0e8b5421b88be48feee39cbf52c6a # v2.4.0
-        with:
-          swift-version: '6.2.4'
-      - name: Verify example toolchain
-        run: swift --version | grep -E '^(Apple )?Swift version 6\.2\.4([[:space:]]|$)'
       - name: Exercise real Vapor SwiftLog delivery on Linux
-        run: |
-          swift build --disable-automatic-resolution --product BindVaporExample -j 2
-          python3 verify.py "$(swift build --disable-automatic-resolution --show-bin-path)/BindVaporExample"
+        run: bash ci-linux.sh
