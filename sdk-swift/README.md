@@ -38,6 +38,53 @@ Unacknowledged batches remain eligible for replay. Normal termination or cache
 purging can still lose unsealed or evicted logs; the cache is not permanent
 storage. No device ID is collected automatically.
 
+## Opt-in source expressions with `#log`
+
+Select the separate `BindMacros` product and import it where you use the macro.
+It uses the normal Bind sink and logs at info level.
+
+```swift
+import Bind
+import BindMacros
+
+let quantity = 3
+let unitPrice = 4
+#log("quantity \(quantity) total \(quantity * unitPrice)")
+```
+
+Like `Bind.log.info`, the macro preserves the literal parts in `tpl.strings`,
+typed values in `tpl.args`, and the caller's file ID, line, and function.
+Each interpolation is evaluated once, in normal Swift order. In addition, the
+compiler captures the written expression at each hole, with outer trivia
+removed. This example carries two string attributes:
+
+| Attribute | Value |
+| --- | --- |
+| `bind.swift.interpolation.0` | `quantity` |
+| `bind.swift.interpolation.1` | `quantity * unitPrice` |
+
+The zero-based decimal suffix is the index in `tpl.args`, not JSON object
+ordering. A literal with no interpolations has no expression attributes.
+Raw and multiline literals and supported single-argument interpolations
+(including `json:`) use normal `BindMessage` semantics. A nonliteral message
+is a compile-time error; use `Bind.log.info` for a prebuilt `BindMessage`.
+The macro does not infer source from a runtime value.
+
+**Opt in only when both the written expressions and their values are safe to
+send.** Expressions can themselves contain sensitive strings, internal names,
+or comments. The macro adds this source text to the log attributes; it does
+not read source files, walk other code, or collect source for any other capture
+route. Bind's gateway scrubs attribute values before durable storage, but do
+not rely on it to anonymize arbitrary source text. If source text should not
+leave the app, use the normal logger instead. Disclose this additional content
+as applicable to your app.
+
+`BindMacros` uses the official Swift compiler plugin and SwiftSyntax 602.0.0,
+the Swift 6.2-aligned release ([Apache 2.0 with Runtime Library Exception](https://github.com/swiftlang/swift-syntax/blob/4799286537280063c85a32f09884cfbca301b1a1/LICENSE.txt)).
+SwiftPM resolves package dependencies at the package level; only the macro
+product depends on the plugin. Neither `Bind` nor `BindSwiftLog` imports or
+links SwiftSyntax or the plugin in the application.
+
 ## Opt-in os.Logger capture (iOS 15+ and macOS 12+)
 
 To capture new entries from one app-owned `Logger` subsystem and category, opt in
@@ -89,7 +136,7 @@ The app remains responsible for selecting safe messages and disclosing data sent
 
 ## Privacy on Apple platforms
 
-Both library products carry the same [privacy manifest](Sources/Bind/PrivacyInfo.xcprivacy)
+All three library products carry the same [privacy manifest](Sources/Bind/PrivacyInfo.xcprivacy)
 through their shared `Bind` target. It declares diagnostic logs and caller-supplied
 performance, product interaction, purchase and user ID data for the diagnostic and
 analytics uses supported by Bind. These records are declared linked to the user
