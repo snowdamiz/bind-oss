@@ -38,6 +38,55 @@ Unacknowledged batches remain eligible for replay. Normal termination or cache
 purging can still lose unsealed or evicted logs; the cache is not permanent
 storage. No device ID is collected automatically.
 
+## Opt-in os.Logger capture (iOS 15+ and macOS 12+)
+
+To capture new entries from one app-owned `Logger` subsystem and category, opt in
+on the client explicitly. The core SDK has no OSLog capture API on Linux.
+
+```swift
+import Bind
+import OSLog
+
+let client = Bind.start(key: "your-write-only-ingest-key", service: "checkout")
+let logger = Logger(subsystem: "com.example.shop", category: "checkout")
+client.startOSLogCapture(subsystem: "com.example.shop", category: "checkout")
+logger.notice("paid \(cents, privacy: .public)")
+// Later, when capture is no longer needed:
+client.stopOSLogCapture()
+```
+
+Only one capture per client is active at a time. Both filter strings must be
+nonempty and match exactly; use a dedicated category containing only logs safe
+to send. The poll interval defaults to 30 seconds (an explicit 10–300 seconds is
+allowed); polls are serial, begin after the interval, and only open the current
+process store. Each poll re-reads that filtered store; entries predating opt-in
+are not captured. The in-memory date-and-ordinal cursor skips previously seen
+positions, including multiple entries at the same date. OSLogStore retention,
+rotation, clock changes, inaccessible entries and low log levels can cause loss;
+this is best-effort capture, not a durable or lossless tail.
+
+Records preserve the original OSLogStore `formatString` in the existing
+`oslog.format_string` attribute, with its literal components and typed public
+arguments in `tpl.strings` and `tpl.args`. The exact subsystem and category are
+also attributes. There is no call site. OS-returned redaction can differ
+between devices and simulators and with logging configuration. Before
+queueing, the SDK allows recognized public placeholders and recognized numeric
+conversions with default privacy; it replaces private, sensitive, default
+dynamic string/object, and unclassified arguments with `<redacted>`. For
+entries with any such argument, the entire body is `<redacted>` rather than the
+OS-composed message. Public-only entries retain their OS-composed body.
+Unavailable public arguments remain `null` or the store's string placeholder;
+unsupported byte arguments are not read. Entries with inconsistent format and
+component metadata are skipped. The SDK does not recover hidden values or
+redact arbitrary literal or explicitly public content. Captured records enter the same bounded queue and upload
+budgets as other SDK logs.
+
+`stopOSLogCapture()` cancels the timer and prevents further enqueues, without
+purging records already captured. Shutdown, reset, or replacement of the client
+also stops capture; a new opt-in starts a new cursor without backfilling. Polls
+run only while the process is scheduled and do not request background execution.
+The app remains responsible for selecting safe messages and disclosing data sent.
+
 ## Privacy on Apple platforms
 
 Both library products carry the same [privacy manifest](Sources/Bind/PrivacyInfo.xcprivacy)
