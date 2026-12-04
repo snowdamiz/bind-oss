@@ -36,7 +36,51 @@ background-session delegate callback to
 `Bind.handleBackgroundSessionEvents(identifier:completionHandler:)`.
 Unacknowledged batches remain eligible for replay. Normal termination or cache
 purging can still lose unsealed or evicted logs; the cache is not permanent
-storage. No device ID is collected by this SDK.
+storage. No device ID is collected automatically.
+
+## Privacy on Apple platforms
+
+Both library products carry the same [privacy manifest](Sources/Bind/PrivacyInfo.xcprivacy)
+through their shared `Bind` target. It declares diagnostic logs and caller-supplied
+performance, product interaction, purchase and user ID data for the diagnostic and
+analytics uses supported by Bind. These records are declared linked to the user
+rather than assumed anonymous: an app can include an account ID in the same log.
+The SDK does not implement advertising tracking or use tracking domains.
+No device ID or user ID is added automatically.
+
+The SDK does not read a device ID, generate a persistent device/user identifier,
+automatically capture user interactions, or install a crash reporter. It generates
+a random ID per batch for retry deduplication. It sends the log timestamp, severity,
+body (including literal parts and interpolation values where provided), call site,
+attributes and any caller-provided trace/span IDs or edge-parsed fields, along with
+service, environment, release, drop counts and the ingest key. The SwiftLog handler sends the rendered
+message, metadata and any attached error. There is no dedicated user ID API:
+if needed, the app can supply an ID in its log values or attributes.
+
+The persistent queue reads metadata of its own files, including file sizes, to
+validate stored batches and enforce the queue cap (`C617.1`, Apple's file timestamp
+API category; see [approved reasons](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons)).
+Use a cache directory inside the app or its app group container on iOS. The queue does not read file timestamps for the event clock or send filesystem
+metadata; event timestamps use wall-clock time. Network and power state control
+local upload eligibility, not user profiling.
+
+The app controls what it logs. Keep secrets and unnecessary personal information
+out of messages, typed values, metadata and identifiers before logging; the SDK
+does not redact arbitrary caller content before uploading it. Review the actual
+data, purpose and linkage in your app, including any additional categories (for
+example user-generated text or crash logs) you choose to send and any other SDKs
+or handlers you enable. HTTP requests expose their source IP to the receiving
+infrastructure, even though the SDK does not put it in the log payload. Assess
+retention and use by the configured endpoint and its infrastructure too.
+Disclose those practices in your app's privacy information
+and App Store privacy details as applicable. The SDK manifest is not a substitute
+for the app developer's assessment of the complete app and backend, nor a guarantee
+of App Store acceptance.
+
+See Apple's [privacy manifest guidance](https://developer.apple.com/documentation/bundleresources/privacy-manifest-files),
+[data categories](https://developer.apple.com/documentation/bundleresources/describing-data-use-in-privacy-manifests),
+[required-reason APIs](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)
+and [App Store privacy details](https://developer.apple.com/app-store/app-privacy-details/).
 
 ## SwiftLog backend
 
@@ -87,9 +131,8 @@ cd sdk-swift
 swift test
 swift build -c release -Xswiftc -warnings-as-errors
 # Use a dedicated, already booted iOS simulator UUID:
-xcodebuild -scheme Bind -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
-  -parallel-testing-enabled NO \
-  -only-testing:BindTests/BindOfflineLifecycleBudgetTests test
+xcodebuild -scheme Bind-Package -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+  -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile test
 ```
 
 The unreachable-gateway test closes a local TCP listener, logs disposable records,
