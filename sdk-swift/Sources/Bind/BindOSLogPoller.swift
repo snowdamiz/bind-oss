@@ -72,16 +72,39 @@ internal final class BindOSLogPoller: @unchecked Sendable {
         guard !format.isEmpty, let trailing = components.last, trailing.placeholder.isEmpty,
               components.dropLast().allSatisfy({ !$0.placeholder.isEmpty }) else { return nil }
         let literals = components.map(\.formatSubstring)
-        let args = components.dropLast().map(value(from:))
+        // The public SDK describes one component per placeholder and a trailing
+        // literal. Require the metadata to account for the whole original format.
+        guard components.map({ $0.formatSubstring + $0.placeholder }).joined() == format,
+              literals.allSatisfy({ !$0.replacingOccurrences(of: "%%", with: "").contains("%") }) else { return nil }
+        let arguments = components.dropLast()
+        let publicArguments = arguments.map { Self.isPublicPlaceholder($0.placeholder) }
+        let args = zip(arguments, publicArguments).map { component, isPublic in
+            isPublic ? value(from: component) : .string("<redacted>")
+        }
+        // The store can return unredacted values, including in composedMessage.
+        // Never read that message when any argument is private or unclassified.
+        let body = publicArguments.allSatisfy { $0 } ? entry.composedMessage : "<redacted>"
         let time = entry.date.timeIntervalSince1970
         let seconds = time.rounded(.down)
         return BindRecord(
             ts: BindTimestamp(seconds: Int64(seconds), nanoseconds: Int32(((time - seconds) * 1_000_000_000).rounded())),
             severity: severity(from: entry.level),
-            body: .string(entry.composedMessage),
+            body: .string(body),
             tpl: BindTemplate(strings: literals, args: args),
             attrs: ["oslog.format_string": format, "oslog.subsystem": entry.subsystem, "oslog.category": entry.category]
         )
+    }
+
+    internal static func isPublicPlaceholder(_ placeholder: String) -> Bool {
+        // Apple documents unannotated numbers as public and dynamic strings/objects
+        // as private. Allow only unambiguous, single-value format conversions.
+        // Unknown annotations (including masks) and formats are not public.
+        let explicitPublic = placeholder.hasPrefix("%{public}")
+        let specifier = explicitPublic ? "%" + placeholder.dropFirst("%{public}".count) : placeholder
+        let numeric = #"\A%[-+ #0]*[0-9]*(?:\.[0-9]+)?(?:(?:hh|ll|h|l|j|z|t)?[diouxX]|[lL]?[aAeEfFgG])\z"#
+        if specifier.range(of: numeric, options: .regularExpression) != nil { return true }
+        let text = #"\A%[-]*[0-9]*(?:\.[0-9]+)?[s@]\z"#
+        return explicitPublic && specifier.range(of: text, options: .regularExpression) != nil
     }
 
     private static func value(from component: OSLogMessageComponent) -> BindValue {

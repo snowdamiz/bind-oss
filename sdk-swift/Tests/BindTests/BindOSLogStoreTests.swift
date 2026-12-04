@@ -33,11 +33,14 @@ final class BindOSLogStoreTests: XCTestCase {
         let count: UInt64 = UInt64.max
         let amount: Double = 12.5
         let label = "synthetic"
-        let privateLabel = "synthetic-private"
+        let privateLabel = "synthetic-private-\(UUID().uuidString)"
+        let sensitiveLabel = "synthetic-sensitive-\(UUID().uuidString)"
+        let defaultLabel = "synthetic-default-\(UUID().uuidString)"
+        let privateNumber: Int64 = 76543210987654321
         for _ in 0..<2 {
             logger.notice("fixture \(number, privacy: .public) count \(count, privacy: .public) amount \(amount, privacy: .public) label \(label, privacy: .public)")
         }
-        logger.error("fixture privacy \(privateLabel, privacy: .private)")
+        logger.error("fixture privacy \(privateLabel, privacy: .private) sensitive \(sensitiveLabel, privacy: .sensitive) default \(defaultLabel) private number \(privateNumber, privacy: .private) count \(number) label \(label, privacy: .public)")
         Logger(subsystem: subsystem, category: "excluded").notice("fixture wrong category")
         Logger(subsystem: subsystem + ".excluded", category: category).notice("fixture wrong subsystem")
 
@@ -58,9 +61,8 @@ final class BindOSLogStoreTests: XCTestCase {
         let notice = try XCTUnwrap(notices.first)
         XCTAssertEqual(notice.formatString, "fixture %{public}lld count %{public}llu amount %{public}f label %{public}s")
         let privacy = try XCTUnwrap(source.first { $0.level == .error })
-        XCTAssertEqual(privacy.formatString, "fixture privacy %{private}s")
-        let privateComponent = try XCTUnwrap(privacy.components.first)
-        let privateArgument = privateComponent.argumentStringValue.map(BindValue.string) ?? .null
+        XCTAssertEqual(privacy.formatString, "fixture privacy %{private}s sensitive %{sensitive}s default %s private number %{private}lld count %lld label %{public}s")
+        XCTAssertEqual(privacy.components.map(\.placeholder), ["%{private}s", "%{sensitive}s", "%s", "%{private}lld", "%lld", "%{public}s", ""])
 
         // Two more poll deadlines (with leeway) have passed before stopping; replaying
         // the same snapshot must not enqueue anything a second time.
@@ -74,6 +76,7 @@ final class BindOSLogStoreTests: XCTestCase {
         XCTAssertFalse(client.startOSLogCapture(subsystem: subsystem, category: category, interval: 10))
 
         let requests = server.requests
+        XCTAssertEqual(requests.count, 1)
         XCTAssertTrue(requests.allSatisfy { $0.method == "POST" && $0.path == "/v1/batch" && $0.headers["content-encoding"] == "gzip" })
         let records = requests.flatMap { $0.envelope?.records ?? [] }
         XCTAssertEqual(records.count, 3, "No duplicate, pre-opt-in, excluded, or post-stop entries")
@@ -89,13 +92,17 @@ final class BindOSLogStoreTests: XCTestCase {
             ))
         }
         let capturedPrivacy = try XCTUnwrap(records.first { $0.severity == .error })
-        XCTAssertEqual(capturedPrivacy.attrs?["oslog.format_string"], privacy.formatString)
-        XCTAssertEqual(capturedPrivacy.body, .string(privacy.composedMessage))
-        XCTAssertEqual(capturedPrivacy.tpl, BindTemplate(strings: ["fixture privacy ", ""], args: [privateArgument]))
-        if privateComponent.argumentStringValue != privateLabel {
-            XCTAssertFalse(requests.compactMap(\.decompressedBody).contains { String(decoding: $0, as: UTF8.self).contains(privateLabel) })
-        }
-        print("T362_WIRE records=\(records.count) requests=\(requests.count) real_format=\(notice.formatString.debugDescription) private_category=\(privateComponent.argumentCategory.rawValue) private_returned=\(privateComponent.argumentStringValue != nil) private_is_redacted=\(privateComponent.argumentStringValue != privateLabel)")
+        XCTAssertEqual(capturedPrivacy.attrs, ["oslog.format_string": privacy.formatString, "oslog.subsystem": subsystem, "oslog.category": category])
+        XCTAssertEqual(capturedPrivacy.body, .string("<redacted>"))
+        XCTAssertEqual(capturedPrivacy.tpl, BindTemplate(
+            strings: ["fixture privacy ", " sensitive ", " default ", " private number ", " count ", " label ", ""],
+            args: [.string("<redacted>"), .string("<redacted>"), .string("<redacted>"), .string("<redacted>"), .int(number), .string(label)]
+        ))
+        let wire = try XCTUnwrap(requests.first?.decompressedBody)
+        let json = String(decoding: wire, as: UTF8.self)
+        XCTAssertFalse([privateLabel, sensitiveLabel, defaultLabel, String(privateNumber)].contains { json.contains($0) },
+                       "Source-private values must never appear anywhere in the uploaded envelope")
+        print("T362_WIRE records=\(records.count) requests=\(requests.count) real_format=\(notice.formatString.debugDescription) privacy_format=\(privacy.formatString.debugDescription) private_fields_redacted=true")
     }
 }
 #endif

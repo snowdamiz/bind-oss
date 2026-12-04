@@ -65,16 +65,20 @@ positions, including multiple entries at the same date. OSLogStore retention,
 rotation, clock changes, inaccessible entries and low log levels can cause loss;
 this is best-effort capture, not a durable or lossless tail.
 
-Records use OSLogStore's composed message as the body, its literal and typed
-components as `tpl.strings` and `tpl.args`, and its original `formatString` in the
-existing `oslog.format_string` attribute. The exact subsystem and category are
-also attributes. There is no call site. Unavailable/redacted arguments remain
-unavailable (`null`) or the string placeholder returned by the store; the SDK
-never reads another store or attempts to recover hidden values. Whether the OS
-redacts a value depends on the OS and logging configuration; capture does not
-add redaction of its own. Unsupported byte
-arguments are represented as `null`; entries without a usable format/component
-shape are skipped. Captured records enter the same bounded queue and upload
+Records preserve the original OSLogStore `formatString` in the existing
+`oslog.format_string` attribute, with its literal components and typed public
+arguments in `tpl.strings` and `tpl.args`. The exact subsystem and category are
+also attributes. There is no call site. OS-returned redaction can differ
+between devices and simulators and with logging configuration. Before
+queueing, the SDK allows recognized public placeholders and recognized numeric
+conversions with default privacy; it replaces private, sensitive, default
+dynamic string/object, and unclassified arguments with `<redacted>`. For
+entries with any such argument, the entire body is `<redacted>` rather than the
+OS-composed message. Public-only entries retain their OS-composed body.
+Unavailable public arguments remain `null` or the store's string placeholder;
+unsupported byte arguments are not read. Entries with inconsistent format and
+component metadata are skipped. The SDK does not recover hidden values or
+redact arbitrary literal or explicitly public content. Captured records enter the same bounded queue and upload
 budgets as other SDK logs.
 
 `stopOSLogCapture()` cancels the timer and prevents further enqueues, without
