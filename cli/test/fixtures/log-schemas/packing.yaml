@@ -1,0 +1,16 @@
+spec_version: 1
+template: tpl_packing2026
+event: parcel.packed
+version: 1
+status: active
+origin: user
+source: {kind: sdk_template}
+match:
+  kind: args
+  strings: ["packed ", " at ", "kg"]
+fields:
+  - {id: fld_packlabel, name: label, from: {arg: 0}, type: string, semantic: text}
+  - {id: fld_packweight, name: weight, from: {arg: 1}, type: float, semantic: unknown, unit: kg}
+tests:
+  - args: [box, 2.5]
+    expect: {label: box, weight: 2.5}
