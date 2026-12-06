@@ -1,0 +1,23 @@
+spec_version: 1
+template: tpl_restock2026
+event: inventory.restocked
+version: 1
+status: active
+origin: user
+source: {kind: sdk_template}
+match:
+  kind: object
+  shape: [warehouse, crates, details]
+fields:
+  - {id: fld_restockwh, name: warehouse, from: {path: warehouse}, type: string, semantic: text}
+  - {id: fld_restockqty, name: crates, from: {path: crates}, type: int, semantic: count}
+  - {id: fld_restockdetails, name: details, from: {path: details}, type: json, semantic: unknown}
+tests:
+  - object:
+      warehouse: west
+      crates: 18
+      details: {aisle: 4, inspected: true, weight: 12.75}
+    expect:
+      warehouse: west
+      crates: 18
+      details: {weight: 12.75, inspected: true, aisle: 4}

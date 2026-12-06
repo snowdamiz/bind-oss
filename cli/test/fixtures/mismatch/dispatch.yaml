@@ -1,0 +1,21 @@
+spec_version: 1
+template: tpl_dispatch2026
+event: shipment.dispatched
+version: 1
+status: active
+origin: user
+source: {kind: callsite, repo: github.com/example/warehouse, path: src/dispatch.ts, line: 17}
+match:
+  kind: text
+  segments:
+    - {lit: "shipment "}
+    - {hole: route, class: word}
+    - {lit: " dispatched in "}
+    - {hole: elapsed, class: int}
+    - {lit: "ms"}
+fields:
+  - {id: fld_dispatchroute, name: route, from: {hole: route}, type: string, semantic: text}
+  - {id: fld_dispatchms, name: duration_ms, from: {hole: elapsed}, type: int, semantic: duration, unit: ms}
+tests:
+  - line: shipment north dispatched in 128ms
+    expect: {route: north, duration_ms: 120}

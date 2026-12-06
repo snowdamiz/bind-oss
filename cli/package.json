@@ -1,0 +1,24 @@
+{
+  "name": "@bind/cli",
+  "version": "0.1.0",
+  "description": "Bind CLI for testing local parser specifications",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": { "bind": "./dist/main.js" },
+  "files": ["dist", "README.md"],
+  "engines": { "node": ">=20.0.0" },
+  "scripts": {
+    "build": "npm --prefix ../runtime-ts run build && node scripts/copy-inputs.mjs && tsc -p tsconfig.json",
+    "test": "node --test test/offline.test.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3"
+  }
+}
