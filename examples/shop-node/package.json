@@ -1,0 +1,27 @@
+{
+  "name": "bind-shop-node",
+  "version": "1.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=20.20.2" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node --enable-source-maps dist/sdk.js",
+    "start:otlp": "node --enable-source-maps dist/otlp.js"
+  },
+  "dependencies": {
+    "@bind/node": "file:../../sdk-node",
+    "@opentelemetry/api": "1.9.0",
+    "@opentelemetry/exporter-logs-otlp-http": "0.223.2",
+    "@opentelemetry/resources": "2.12.1",
+    "@opentelemetry/sdk-logs": "0.223.2",
+    "pino": "10.4.0",
+    "pino-http": "11.0.0",
+    "winston": "3.19.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

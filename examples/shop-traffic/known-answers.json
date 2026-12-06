@@ -1,0 +1,154 @@
+{
+  "event_list_sha256": "7522fc923ebf43177ed9b65b80e17484b3b12acc6b76694cca309f3c45152259",
+  "replay_interval_seconds": 0.12,
+  "rows": [
+    {
+      "browse": 6,
+      "checkout": 5,
+      "day": "2026-01-01",
+      "error_count": 1,
+      "funnel_conversion": {
+        "denominator": 8,
+        "numerator": 4
+      },
+      "orders": 4,
+      "payment": 5,
+      "release": "v1",
+      "revenue_cents": 4496,
+      "service": "shop-node",
+      "signup": 8
+    },
+    {
+      "browse": 7,
+      "checkout": 6,
+      "day": "2026-01-02",
+      "error_count": 0,
+      "funnel_conversion": {
+        "denominator": 8,
+        "numerator": 5
+      },
+      "orders": 5,
+      "payment": 5,
+      "release": "v1",
+      "revenue_cents": 12395,
+      "service": "shop-node",
+      "signup": 8
+    },
+    {
+      "browse": 7,
+      "checkout": 7,
+      "day": "2026-01-03",
+      "error_count": 4,
+      "funnel_conversion": {
+        "denominator": 8,
+        "numerator": 2
+      },
+      "orders": 2,
+      "payment": 6,
+      "release": "v2",
+      "revenue_cents": 5298,
+      "service": "shop-node",
+      "signup": 8
+    },
+    {
+      "browse": 7,
+      "checkout": 6,
+      "day": "2026-01-04",
+      "error_count": 0,
+      "funnel_conversion": {
+        "denominator": 8,
+        "numerator": 6
+      },
+      "orders": 6,
+      "payment": 6,
+      "release": "v2",
+      "revenue_cents": 14894,
+      "service": "shop-node",
+      "signup": 8
+    },
+    {
+      "browse": 7,
+      "checkout": 6,
+      "day": "2026-01-01",
+      "error_count": 1,
+      "funnel_conversion": {
+        "denominator": 8,
+        "numerator": 5
+      },
+      "orders": 5,
+      "payment": 6,
+      "release": "v1",
+      "revenue_cents": 8995,
+      "service": "shop-swift",
+      "signup": 8
+    },
+    {
+      "browse": 8,
+      "checkout": 8,
+      "day": "2026-01-02",
+      "error_count": 0,
+      "funnel_conversion": {
+        "denominator": 8,
+        "numerator": 5
+      },
+      "orders": 5,
+      "payment": 5,
+      "release": "v1",
+      "revenue_cents": 14295,
+      "service": "shop-swift",
+      "signup": 8
+    },
+    {
+      "browse": 6,
+      "checkout": 5,
+      "day": "2026-01-03",
+      "error_count": 4,
+      "funnel_conversion": {
+        "denominator": 8,
+        "numerator": 1
+      },
+      "orders": 1,
+      "payment": 5,
+      "release": "v2",
+      "revenue_cents": 3999,
+      "service": "shop-swift",
+      "signup": 8
+    },
+    {
+      "browse": 7,
+      "checkout": 7,
+      "day": "2026-01-04",
+      "error_count": 0,
+      "funnel_conversion": {
+        "denominator": 8,
+        "numerator": 6
+      },
+      "orders": 6,
+      "payment": 6,
+      "release": "v2",
+      "revenue_cents": 11494,
+      "service": "shop-swift",
+      "signup": 8
+    }
+  ],
+  "schema": 1,
+  "seed": 1931,
+  "totals": {
+    "error_count": 10,
+    "funnel_conversion": {
+      "denominator": 64,
+      "numerator": 34
+    },
+    "orders": 34,
+    "revenue_cents": 75866
+  },
+  "units": {
+    "day": "synthetic UTC calendar day (day field, not receipt timestamp)",
+    "error_count": "declined payment events, one per caught exception",
+    "funnel_conversion": "successful payment events / signup events",
+    "latency_ms": "requested synthetic payment delay in milliseconds",
+    "orders": "successful payment events",
+    "replay_interval_seconds": "fixed planned HTTP event spacing per process",
+    "revenue_cents": "integer USD cents; v2 logs USD dollars"
+  }
+}
